@@ -547,7 +547,7 @@
 
     return `<div class="page-head"><div><div class="eyebrow"><a href="#/groups">Groups</a> / ${esc(g.id)}</div>
         <h1><span class="gid" style="font-size:1.1rem;vertical-align:middle">${esc(g.id)}</span> ${esc(g.title)}</h1>
-        <div class="chips">${g.domain ? `<span class="chip blue">${esc(g.domain)}</span>` : ''}${g.flags.map((f) => `<span class="chip bad">${f === 'repo-invalid' ? 'Invalid repository URL' : 'No members listed'}</span>`).join('')}</div></div>
+        <div class="chips">${g.domain ? `<span class="chip blue">${esc(g.domain)}</span>` : ''}${g.flags.map((f) => `<span class="chip bad">${({ 'repo-invalid': 'Invalid repository URL', 'no-members': 'No members listed', 'no-faculty': 'No faculty assigned' })[f] || esc(f)}</span>`).join('')}</div></div>
       <div class="actions no-print">
         <a class="btn primary" href="#/submit?group=${encodeURIComponent(g.id)}">Submit report</a>
         <button class="btn" id="export-group">⬇ CSV</button><button class="btn" onclick="window.print()">🖨 Print</button>
@@ -582,7 +582,7 @@
 
       <section class="card"><div class="card-head"><h2>Weekly marks</h2>
         <div class="actions no-print"><button class="btn sm" data-marks="${esc(g.id)}" data-week="${pastDueWeeks().slice(-1)[0] || 1}">✎ Enter marks</button></div></div>
-        <p class="muted small" style="margin-top:-6px">Marks are entered by ${esc(groupFacultyName(g))} (or a coordinator). Click a week number to enter marks for that week.</p>
+        <p class="muted small" style="margin-top:-6px">Marks are entered by ${g.faculty ? esc(g.faculty.name) + ' (or a coordinator)' : 'a coordinator — no faculty is assigned to this group yet'}. Click a week number to enter marks for that week.</p>
         ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: g })}</section>
 
       <div class="section">
