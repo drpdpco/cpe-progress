@@ -6,7 +6,7 @@
   "license": "MIT",
   "engines": { "node": ">=20" },
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test \"test/**/*.test.js\"",
     "sample": "node scripts/sample-data.js --out web/sample-data.json",
     "sync": "node scripts/sync.js --out web/data.json",
     "sync:dry": "node scripts/sync.js --out web/data.json --dry-run",
