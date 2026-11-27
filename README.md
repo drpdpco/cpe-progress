@@ -31,7 +31,7 @@ and the full history (including edits) is kept by GitHub.
 ## For students
 
 1. **Register your group once** — *Issues → New issue → Register project group*: group number, title,
-   guide, repository URL and every member as `Roll number | Full name | GitHub username`.
+   repository URL and every member as `Roll number | Full name | GitHub username`.
 2. **Every week**, one member submits the **Weekly group report** and every member submits an
    **Individual report** from their own GitHub account. The dashboard's *Submit report* page pre-fills the forms.
 3. Put the commit SHAs from your project repo in **Git commit IDs** (`git log --oneline`).
@@ -40,19 +40,31 @@ and the full history (including edits) is kept by GitHub.
 
 ## For faculty
 
-Comment on any report (or registration) issue:
+Each faculty is assigned 4–5 groups in `config.json` and assesses the individual students of those
+groups **every week** (out of `marksPerWeek`, default 10). Over 15 weeks that gives a total out of 150,
+which the dashboard also scales to `finalMarksOutOf` (default 50).
+
+**Your faculty dashboard** (*Faculty → your name*, bookmark it) shows a marksheet for each of your groups,
+the reports waiting for your remarks and any marking problems. Click **✎ Enter marks**, type each
+student's marks, and the dashboard copies a ready-made comment and opens the right GitHub issue — just paste
+and click *Comment*. The bot reacts 👍 when the marks are recorded (😕 if something needs fixing).
+
+Commands you can also type directly as comments:
 
 | Command | Effect |
 |---|---|
+| <pre>/marks week 5<br>22CE001: 8<br>22CE002: 7.5</pre> | Weekly marks per student (roll number or GitHub username). Post on the group's weekly report, or on its registration issue if the group missed the week. The latest entry for a student/week wins. |
+| `/marks 8` on an individual report | Marks for that student for that week. |
 | `/remark Good progress, add unit tests.` | Records a remark (multi-line allowed). Students are notified by GitHub. |
-| `/score 8` or `/score 4/5` | Optional score; can go on the line after `/remark`. |
+| `/score 8` or `/score 4/5` | Optional rating of the report; can go on the line after `/remark`. |
 | Close as **not planned** or add label `excluded` | Removes spam/duplicates from the dashboard. |
 
-The dashboard's **Faculty review** page lists reports awaiting remarks, reports needing attention
-(invalid commits, non-members, unknown group) and late reports, filterable by guide, type and week.
-**✎ Add remark** copies a ready-made `/remark` comment and opens the issue.
+**Who can do what:** marks are accepted only from the group's assigned faculty, a coordinator, or the
+repository owner. Remarks can be added by any configured faculty or coordinator. Students' `/marks` and
+`/remark` comments are ignored.
 
-Only the repository owner and the usernames in `config.json → faculty` can record remarks.
+Other pages: **Marks** (consolidated marksheet for all students, filter by faculty/group, CSV export),
+**Review** (reports awaiting remarks, needing attention, late, and marking problems — filter by faculty, type, week).
 
 ## Administration
 
@@ -62,8 +74,9 @@ Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 |---|---|
 | `semesterStart` | Monday of week 1 (`YYYY-MM-DD`). Week *n* is due at the end of day `start + 7n − 1 + graceDays`. |
 | `totalWeeks`, `graceDays`, `timezone` | Semester length, grace period, timezone used for deadlines. |
-| `faculty` | GitHub usernames allowed to add remarks. |
-| `facultyNames` *(optional)* | `{ "username": "Prof. Name" }` display names. |
+| `faculty` | The assessing faculty: `{ "github": "username", "name": "Prof. Name", "groups": ["G01", "G02", …] }`. Replace the `FACULTY_n_GITHUB` placeholders with real GitHub usernames. |
+| `coordinators` | GitHub usernames that can remark on and mark **any** group (e.g. project coordinator, HOD). |
+| `marksPerWeek`, `finalMarksOutOf` | Weekly marks scale and the scaled final total. |
 | `milestones` | Milestone checklist (keep in sync with `.github/ISSUE_TEMPLATE/2-weekly-report.yml`). |
 | `institute`, `courseName`, `semester`, `academicYear` | Shown in the header. |
 

@@ -11,7 +11,7 @@ body:
     id: group
     attributes:
       label: Group number
-      description: As allotted by the department, e.g. G05.
+      description: As allotted by the department, e.g. G05. Your assessing faculty is assigned by the department from this number.
       placeholder: G05
     validations:
       required: true
@@ -45,13 +45,6 @@ body:
     attributes:
       label: Division
       placeholder: A
-  - type: input
-    id: guide
-    attributes:
-      label: Project guide
-      description: Name of your faculty guide.
-    validations:
-      required: true
   - type: input
     id: repo
     attributes:

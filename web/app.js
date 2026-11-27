@@ -33,7 +33,10 @@
   const hueOf = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
   const avatar = (login, cls = '') => `<span class="avatar ${cls}" style="background:hsl(${hueOf(login)} 45% 45%)" aria-hidden="true">${initials(login)}</span>`;
   const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-  const facultyName = (login) => (S.ds.config.facultyNames && S.ds.config.facultyNames[login]) || login;
+  const facultyName = (login) => {
+    const f = S.idx && S.idx.facultyByKey.get(String(login).toLowerCase());
+    return (f && f.name) || (S.ds.config.facultyNames && S.ds.config.facultyNames[login]) || login;
+  };
 
   /** Minimal, safe markdown: escapes everything, then lists, `code`, **bold** and https links. */
   function mdLite(text) {
@@ -116,7 +119,84 @@
       students.push({ key: k, name: r.studentName || r.author, roll: r.roll, github: r.author, groupId: r.groupId, unlisted: true });
     }
     const studentByKey = new Map(students.map((s) => [s.key, s]));
-    return { groups, weekly, indiv, byIssue, students, studentByKey };
+    const marks = new Map();
+    for (const m of ds.marks || []) {
+      if (!marks.has(m.student)) marks.set(m.student, new Map());
+      marks.get(m.student).set(m.week, m);
+    }
+    const faculty = [];
+    const coordinators = (ds.config.coordinators || []).map((x) => String(x).toLowerCase());
+    for (const f of ds.config.faculty || []) {
+      if (typeof f === 'string') coordinators.push(f.toLowerCase());
+      else if (f && f.github) faculty.push({ key: f.github.toLowerCase(), github: f.github, name: f.name || f.github, groups: f.groups || [], placeholder: !/^[A-Za-z0-9-]+$/.test(f.github) });
+    }
+    const facultyByKey = new Map(faculty.map((f) => [f.key, f]));
+    return { groups, weekly, indiv, byIssue, students, studentByKey, marks, faculty, facultyByKey, coordinators };
+  }
+
+  // ------------------------------------------------------------- marks ---
+  const maxWeek = () => Number(cfg().marksPerWeek) || 10;
+  const maxTotal = () => maxWeek() * cfg().totalWeeks;
+  const finalOutOf = () => Number(cfg().finalMarksOutOf) || maxTotal();
+  const memberKey = (m) => String(m.github || m.roll || m.name || '').toLowerCase();
+  const studentMarks = (key) => S.idx.marks.get(key) || new Map();
+  function marksTotal(key) {
+    const map = studentMarks(key);
+    let sum = 0;
+    for (const m of map.values()) sum += m.value;
+    return { sum: Math.round(sum * 100) / 100, count: map.size, final: Math.round((sum / maxTotal()) * finalOutOf() * 10) / 10 };
+  }
+  const fmtNum = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, ''));
+  const groupFaculty = (g) => (g && g.faculty) || null;
+  const groupFacultyName = (g) => (groupFaculty(g) ? groupFaculty(g).name : (g && g.guide) || 'Not assigned');
+  /** Share of past-due student-weeks that have marks, for a set of groups. */
+  function marksProgress(groups) {
+    const pd = pastDueWeeks();
+    let need = 0;
+    let have = 0;
+    for (const g of groups) for (const m of g.members) for (const w of pd) { need++; if (studentMarks(memberKey(m)).has(w)) have++; }
+    return { need, have };
+  }
+  function groupsByFaculty() {
+    const order = new Map(S.idx.faculty.map((f, i) => [f.key, i]));
+    const rank = (g) => (g.faculty && order.has(g.faculty.github.toLowerCase()) ? order.get(g.faculty.github.toLowerCase()) : 999);
+    return [...S.ds.groups].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id, 'en', { numeric: true }));
+  }
+  const groupsOfFaculty = (f) => S.ds.groups.filter((g) => g.faculty && g.faculty.github.toLowerCase() === f.key);
+  const facultyHref = (f) => `#/faculty/${encodeURIComponent(f.key)}`;
+
+  /** Students (members) × weeks marksheet. `rows` = [{member, group}], optional group sub-headers. */
+  function marksheet(rows, { groupHeaders = false, editableGroup = null } = {}) {
+    const cw = S.ds.currentWeek;
+    const head = weeks().map((w) => {
+      const label = `W${w}`;
+      const inner = editableGroup && !(w > cw) ? `<button class="wkbtn" data-marks="${esc(editableGroup.id)}" data-week="${w}" title="Enter marks for week ${w}">${label}</button>` : label;
+      return `<th class="${w === cw ? 'cur' : ''}">${inner}</th>`;
+    }).join('');
+    let lastGroup = null;
+    const body = rows.map(({ member, group }) => {
+      let pre = '';
+      if (groupHeaders && group.id !== lastGroup) {
+        lastGroup = group.id;
+        pre = `<tr class="grp"><td class="who grp" colspan="${cfg().totalWeeks + 3}"><a href="${groupHref(group.id)}"><span class="gid">${esc(group.id)}</span></a> ${esc(group.title)} <span class="muted">· ${esc(groupFacultyName(group))}</span></td></tr>`;
+      }
+      const key = memberKey(member);
+      const map = studentMarks(key);
+      const st = S.idx.studentByKey.get(key);
+      const cells = weeks().map((w) => {
+        const m = map.get(w);
+        if (m) {
+          const tip = `${member.name} · Week ${w}\n${fmtNum(m.value)}/${maxWeek()}${m.outOf !== maxWeek() ? ` (entered ${fmtNum(m.raw)}/${m.outOf})` : ''}\nby ${facultyName(m.by)} on ${fmtDate(m.at)}`;
+          return `<td class="${m.value < maxWeek() * 0.4 ? 'low' : ''}" data-tip="${esc(tip)}">${fmtNum(m.value)}</td>`;
+        }
+        if (Date.now() > dueMs(w)) return `<td class="unmarked" data-tip="${esc(`${member.name} · Week ${w}\nNot marked yet`)}">–</td>`;
+        return '<td class="future">·</td>';
+      }).join('');
+      const t = marksTotal(key);
+      return `${pre}<tr><td class="who">${st ? `<a href="${studentHref(st)}"><strong>${esc(member.name)}</strong></a>` : `<strong>${esc(member.name)}</strong>`}<div class="muted">${esc(member.roll || member.github || '')}</div></td>${cells}
+        <td class="tot" data-tip="${esc(`${t.count} of ${cfg().totalWeeks} weeks marked`)}">${fmtNum(t.sum)}<span class="muted">/${maxTotal()}</span></td><td class="final">${fmtNum(t.final)}<span class="muted">/${finalOutOf()}</span></td></tr>`;
+    }).join('');
+    return `<div class="table-wrap"><table class="sheet"><thead><tr><th class="who">Student</th>${head}<th class="tot">Total</th><th>Final</th></tr></thead><tbody>${body || `<tr><td colspan="${cfg().totalWeeks + 3}" class="muted">No students.</td></tr>`}</tbody></table></div>`;
   }
 
   const cfg = () => S.ds.config;
@@ -315,6 +395,7 @@
     const pd = pastDueWeeks();
     const expected = ds.groups.length * pd.length;
     const dueWeeklyDone = ds.groups.reduce((a, g) => a + pd.filter((w) => groupWeekly(g.id).get(w)).length, 0);
+    const mp = marksProgress(ds.groups);
     const weekInfo = cw === 0
       ? `<div class="big">Starts ${fmtDate(c.semesterStart)}</div><div class="muted small">${c.totalWeeks}-week semester</div>`
       : `<div class="eyebrow">Current week</div><div class="big">Week ${cw} <span class="muted" style="font-size:1rem;font-weight:500">of ${c.totalWeeks}</span></div>
@@ -343,11 +424,12 @@
       <div class="kpi"><div class="label">Groups</div><div class="value">${ds.groups.length}</div><div class="sub">${plural(students, 'student')}</div></div>
       <div class="kpi"><div class="label">Weekly reports</div><div class="value">${weekly.length}</div><div class="sub">${expected ? `${pct(dueWeeklyDone, expected)}% of due reports in` : 'none due yet'}</div></div>
       <div class="kpi"><div class="label">Individual reports</div><div class="value">${indiv.length}</div><div class="sub">from ${plural(new Set(indiv.map((r) => r.author)).size, 'student')}</div></div>
-      <div class="kpi"><div class="label">On-time rate</div><div class="value">${pct(canon.filter((r) => !r.late).length, canon.length)}%</div><div class="sub">${plural(canon.filter((r) => r.late).length, 'late report')}</div></div>
+      <div class="kpi"><div class="label">Marks entered</div><div class="value">${pct(mp.have, mp.need)}%</div><div class="sub"><a href="#/marks">${mp.have} of ${mp.need} student-weeks</a></div></div>
       <div class="kpi"><div class="label">Commits verified</div><div class="value">${pct(verified, withCommits.length)}%</div><div class="sub">${verified} of ${plural(withCommits.length, 'report')}</div></div>
       <div class="kpi"><div class="label">Faculty reviewed</div><div class="value">${pct(reviewed, canon.length)}%</div><div class="sub"><a href="#/review">${canon.length - reviewed} awaiting remarks</a></div></div>
     </section>`;
 
+    html += facultyTable();
     html += `<section class="card"><div class="card-head"><h2>Weekly group reports</h2>
       <div class="legend"><span><i class="sw s-ontime"></i>On time</span><span><i class="sw s-late"></i>Late</span></div></div>
       ${weeklyChart()}<p class="small muted" style="margin:8px 0 0">Out of ${plural(ds.groups.length, 'registered group')}. Hover a week for details.</p></section>`;
@@ -355,11 +437,14 @@
     html += `<section class="card"><div class="card-head"><h2>Submission matrix</h2>${legend()}</div>
       <div class="matrix-wrap"><table class="matrix"><thead><tr><th class="rowhead">Group</th>
       ${weeks().map((w) => `<th class="${w === cw ? 'cur' : ''}">W${w}</th>`).join('')}<th>Done</th></tr></thead><tbody>
-      ${ds.groups.map((g) => {
+      ${groupsByFaculty().map((g, i, arr) => {
         const m = groupWeekly(g.id);
         const due = pd.length;
         const done = pd.filter((w) => m.get(w)).length;
-        return `<tr><td class="rowhead"><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span><span class="t" title="${esc(g.title)}">${esc(g.title)}</span></a></td>
+        const fname = groupFacultyName(g);
+        const sub = i === 0 || groupFacultyName(arr[i - 1]) !== fname
+          ? `<tr><td class="rowhead" style="background:var(--surface-2);font-size:.78rem;color:var(--muted);font-weight:700">${esc(fname)}</td><td colspan="${cfg().totalWeeks + 1}" style="background:var(--surface-2)"></td></tr>` : '';
+        return `${sub}<tr><td class="rowhead"><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span><span class="t" title="${esc(g.title)}">${esc(g.title)}</span></a></td>
           ${weeks().map((w) => {
             const r = m.get(w);
             const st = weekStatus(r, w);
@@ -406,6 +491,8 @@
     };
   }
 
+  const facSelect = (id, cur) => `<select id="${id}" aria-label="Faculty"><option value="">Faculty: all</option>${S.idx.faculty.map((x) => `<option value="${esc(x.key)}" ${cur === x.key ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
+
   function viewGroups() {
     const f = S.filters.groups;
     const ds = S.ds;
@@ -416,8 +503,8 @@
       <div class="actions"><button class="btn" id="export-all">⬇ Export all reports (CSV)</button>
       <a class="btn primary" href="${esc(newIssueUrl('1-group-registration.yml'))}" target="_blank" rel="noopener">+ Register group ↗</a></div></div>
       <div class="filters">
-        <input type="search" id="q" placeholder="Search group no., title, member, roll no., guide…" value="${esc(f.q || '')}" aria-label="Search groups">
-        ${sel('division', 'Division', opts('division'))}${sel('guide', 'Guide', opts('guide'))}${sel('domain', 'Domain', opts('domain'))}
+        <input type="search" id="q" placeholder="Search group no., title, member, roll no., faculty…" value="${esc(f.q || '')}" aria-label="Search groups">
+        ${sel('division', 'Division', opts('division'))}${facSelect('guide', f.guide)}${sel('domain', 'Domain', opts('domain'))}
         <select id="sort" aria-label="Sort"><option value="id">Sort: group no.</option><option value="behind" ${f.sort === 'behind' ? 'selected' : ''}>Sort: most behind</option><option value="recent" ${f.sort === 'recent' ? 'selected' : ''}>Sort: latest activity</option></select>
       </div>
       <div id="group-list"></div>`;
@@ -426,8 +513,8 @@
   function renderGroupList() {
     const f = S.filters.groups;
     const q = (f.q || '').toLowerCase().trim();
-    let list = S.ds.groups.filter((g) => (!f.division || g.division === f.division) && (!f.guide || g.guide === f.guide) && (!f.domain || g.domain === f.domain)
-      && (!q || [g.id, g.title, g.guide, g.domain, g.abstract, ...g.members.flatMap((m) => [m.name, m.roll, m.github])].join(' ').toLowerCase().includes(q)));
+    let list = S.ds.groups.filter((g) => (!f.division || g.division === f.division) && (!f.guide || (g.faculty && g.faculty.github.toLowerCase() === f.guide)) && (!f.domain || g.domain === f.domain)
+      && (!q || [g.id, g.title, groupFacultyName(g), g.domain, g.abstract, ...g.members.flatMap((m) => [m.name, m.roll, m.github])].join(' ').toLowerCase().includes(q)));
     const stats = new Map(list.map((g) => [g.id, groupStats(g)]));
     if (f.sort === 'behind') list = [...list].sort((a, b) => (stats.get(a.id).dueDone - stats.get(a.id).due) - (stats.get(b.id).dueDone - stats.get(b.id).due));
     if (f.sort === 'recent') list = [...list].sort((a, b) => Date.parse(stats.get(b.id).last?.createdAt || 0) - Date.parse(stats.get(a.id).last?.createdAt || 0));
@@ -436,7 +523,7 @@
       return `<a class="card gcard" href="${groupHref(g.id)}">
         <div class="chips"><span class="gid">${esc(g.id)}</span>${g.division ? `<span class="chip">Div ${esc(g.division)}</span>` : ''}${g.domain ? `<span class="chip blue">${esc(g.domain)}</span>` : ''}${s.attention ? '<span class="chip bad">Needs attention</span>' : ''}</div>
         <h3>${esc(g.title)}</h3>
-        <div class="meta">${g.guide ? `Guide: ${esc(g.guide)} · ` : ''}${esc(g.members.map((m) => m.name.split(' ')[0]).join(', ') || 'No members listed')}</div>
+        <div class="meta">Faculty: ${esc(groupFacultyName(g))} · ${esc(g.members.map((m) => m.name.split(' ')[0]).join(', ') || 'No members listed')}</div>
         <div>${weekStrip(groupWeekly(g.id), g.id)}</div>
         <div class="meta">Latest milestone: <strong style="color:var(--text)">${esc(s.latestMilestone || '—')}</strong></div>
         <div class="stats"><div><b>${s.dueDone}/${s.due}</b>due reports</div><div><b>${s.individual}</b>individual</div><div><b>${s.score !== null ? s.score.toFixed(1) : '—'}</b>avg score</div></div>
@@ -469,12 +556,12 @@
       <section class="card">
         ${g.abstract ? `<div class="prose">${mdLite(g.abstract)}</div>` : '<p class="muted">No abstract provided.</p>'}
         <div class="info-grid">
-          <div><span>Project guide</span>${esc(g.guide || '—')}</div>
+          <div><span>Assessing faculty</span>${g.faculty && S.idx.facultyByKey.get(g.faculty.github.toLowerCase()) ? `<a href="${facultyHref(S.idx.facultyByKey.get(g.faculty.github.toLowerCase()))}">${esc(g.faculty.name)}</a>` : '<span class="chip bad">Not assigned</span>'}</div>
           <div><span>Division</span>${esc(g.division || '—')}</div>
           <div><span>Repository</span>${repo ? `<a href="${esc(repo)}" target="_blank" rel="noopener">${esc(g.repo.fullName)} ↗</a>` : esc(g.repoInput || '—')}</div>
           <div><span>Registered</span>${fmtDate(g.createdAt)}</div>
           <div><span>Weekly reports</span>${s.dueDone}/${s.due} due · ${s.late} late</div>
-          <div><span>Average score</span>${s.score !== null ? `${s.score.toFixed(1)} / 10` : '—'}</div>
+          <div><span>Average report score</span>${s.score !== null ? `${s.score.toFixed(1)} / 10` : '—'}</div>
         </div>
       </section>
 
@@ -484,14 +571,19 @@
         <div class="stepper">${cfg().milestones.map((m, i) => `<div class="step ${doneMilestones.has(m) ? 'done' : ''}"><b>${doneMilestones.has(m) ? `✓ WEEK ${doneMilestones.get(m)}` : `STEP ${i + 1}`}</b>${esc(m)}</div>`).join('')}</div></section>
 
       <section class="card"><div class="card-head"><h2>Members & individual progress</h2><span class="muted small">Click a member to see their reports</span></div>
-        <div class="table-wrap"><table class="data"><thead><tr><th>Student</th><th>Roll no.</th><th>GitHub</th><th>Individual reports (W1–W${cfg().totalWeeks})</th><th class="num">Avg score</th></tr></thead><tbody>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Student</th><th>Roll no.</th><th>GitHub</th><th>Individual reports (W1–W${cfg().totalWeeks})</th><th class="num">Marks (/${finalOutOf()})</th></tr></thead><tbody>
         ${g.members.map((m) => {
           const st = S.idx.studentByKey.get((m.github || m.roll || m.name).toLowerCase());
           const map = studentWeekly(m.github);
           return `<tr class="clickable" data-href="${st ? studentHref(st) : ''}"><td><div style="display:flex;gap:8px;align-items:center">${avatar(m.github || m.name, 'sm')}<strong>${esc(m.name)}</strong></div></td><td>${esc(m.roll || '—')}</td>
             <td>${m.github ? esc(m.github) : '<span class="chip bad">missing</span>'}</td><td>${weekStrip(map, m.name)}</td>
-            <td class="num">${(() => { const a = avgScore([...map.values()]); return a !== null ? a.toFixed(1) : '—'; })()}</td></tr>`;
+            <td class="num"><strong>${fmtNum(marksTotal(memberKey(m)).final)}</strong></td></tr>`;
         }).join('') || '<tr><td colspan="5" class="muted">No members listed in the registration.</td></tr>'}</tbody></table></div></section>
+
+      <section class="card"><div class="card-head"><h2>Weekly marks</h2>
+        <div class="actions no-print"><button class="btn sm" data-marks="${esc(g.id)}" data-week="${pastDueWeeks().slice(-1)[0] || 1}">✎ Enter marks</button></div></div>
+        <p class="muted small" style="margin-top:-6px">Marks are entered by ${esc(groupFacultyName(g))} (or a coordinator). Click a week number to enter marks for that week.</p>
+        ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: g })}</section>
 
       <div class="section">
         <div class="tabs no-print" role="tablist">
@@ -523,17 +615,16 @@
     const pd = pastDueWeeks();
     const rows = S.idx.students.filter((s) => (!f.group || s.groupId === f.group) && (!q || [s.name, s.roll, s.github, s.groupId].join(' ').toLowerCase().includes(q)))
       .sort((a, b) => a.groupId.localeCompare(b.groupId, 'en', { numeric: true }) || String(a.roll).localeCompare(String(b.roll)));
-    $('#student-table').innerHTML = rows.length ? `<table class="data"><thead><tr><th>Student</th><th>Roll no.</th><th>Group</th><th class="num">Reports</th><th class="num">Due weeks covered</th><th class="num">Late</th><th>Last submitted</th><th class="num">Avg score</th></tr></thead><tbody>
+    $('#student-table').innerHTML = rows.length ? `<table class="data"><thead><tr><th>Student</th><th>Roll no.</th><th>Group</th><th class="num">Reports</th><th class="num">Due weeks covered</th><th class="num">Late</th><th>Last submitted</th><th class="num">Marks (/${finalOutOf()})</th></tr></thead><tbody>
       ${rows.map((s) => {
         const map = studentWeekly(s.github);
         const rs = [...map.values()];
         const last = rs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
         const covered = pd.filter((w) => map.get(w)).length;
-        const a = avgScore(rs);
         return `<tr class="clickable" data-href="${studentHref(s)}"><td><div style="display:flex;gap:8px;align-items:center">${avatar(s.github || s.name, 'sm')}<div><strong>${esc(s.name)}</strong>${s.unlisted ? ' <span class="chip bad">not in group list</span>' : ''}<div class="muted small">${esc(s.github || 'no GitHub username')}</div></div></div></td>
           <td>${esc(s.roll || '—')}</td><td><span class="gid">${esc(s.groupId)}</span></td><td class="num">${rs.length}</td>
           <td class="num">${pd.length ? `${covered}/${pd.length}` : '—'} ${pd.length && covered < pd.length ? '<span class="chip bad" style="margin-left:4px">' + (pd.length - covered) + ' missing</span>' : ''}</td>
-          <td class="num">${rs.filter((r) => r.late).length}</td><td>${last ? rel(last.createdAt) : '<span class="muted">never</span>'}</td><td class="num">${a !== null ? a.toFixed(1) : '—'}</td></tr>`;
+          <td class="num">${rs.filter((r) => r.late).length}</td><td>${last ? rel(last.createdAt) : '<span class="muted">never</span>'}</td><td class="num"><strong>${fmtNum(marksTotal(s.key).final)}</strong></td></tr>`;
       }).join('')}</tbody></table>` : '<p class="empty">No students match.</p>';
   }
 
@@ -546,6 +637,8 @@
     const hours = canon.reduce((a, r) => a + (r.hours || 0), 0);
     const a = avgScore(canon);
     const verifiedCommits = canon.flatMap((r) => r.commits).filter((c) => c.status === 'verified').length;
+    const member = g ? g.members.find((m) => memberKey(m) === s.key) : null;
+    const mt = marksTotal(s.key);
     return `<div class="page-head"><div><div class="eyebrow"><a href="#/students">Students</a> / ${esc(s.name)}</div>
       <h1 style="display:flex;gap:12px;align-items:center">${avatar(s.github || s.name)} ${esc(s.name)}</h1>
       <p>${s.roll ? `Roll no. ${esc(s.roll)} · ` : ''}${s.github ? `GitHub <strong>${esc(s.github)}</strong> · ` : ''}${g ? `<a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> ${esc(g.title)}</a>` : `Group ${esc(s.groupId)} (not registered)`}</p></div>
@@ -554,9 +647,10 @@
         <div class="kpi"><div class="label">Individual reports</div><div class="value">${canon.length}</div><div class="sub">${pastDueWeeks().filter((w) => studentWeekly(s.github).get(w)).length} of ${pastDueWeeks().length} due weeks</div></div>
         <div class="kpi"><div class="label">Hours logged</div><div class="value">${hours}</div><div class="sub">self-reported</div></div>
         <div class="kpi"><div class="label">Verified commits</div><div class="value">${verifiedCommits}</div><div class="sub">across all reports</div></div>
-        <div class="kpi"><div class="label">Average score</div><div class="value">${a !== null ? a.toFixed(1) : '—'}</div><div class="sub">out of 10</div></div>
+        <div class="kpi"><div class="label">Marks</div><div class="value">${fmtNum(mt.final)}<span class="muted" style="font-size:1rem;font-weight:500"> / ${finalOutOf()}</span></div><div class="sub">${fmtNum(mt.sum)}/${maxTotal()} · ${mt.count} of ${cfg().totalWeeks} weeks marked${a !== null ? ` · avg report score ${a.toFixed(1)}` : ''}</div></div>
       </section>
       <section class="card"><div class="card-head"><h2>Weekly timeline</h2>${legend()}</div>${weekStrip(studentWeekly(s.github), s.name)}</section>
+      ${member && g ? `<section class="card"><div class="card-head"><h2>Weekly marks</h2><span class="muted small">by ${esc(groupFacultyName(g))}</span></div>${marksheet([{ member, group: g }])}</section>` : ''}
       <div class="section">${reports.map((r) => reportCard(r)).join('') || '<div class="card empty">No individual reports yet.</div>'}</div>`;
   }
 
@@ -575,12 +669,11 @@
   function viewReview(q) {
     const f = S.filters.review;
     if (q.get('tab')) f.tab = q.get('tab');
-    const guides = [...new Set(S.ds.groups.map((g) => g.guide).filter(Boolean))].sort();
     return `<div class="page-head"><div><div class="eyebrow">Faculty</div><h1>Review queue</h1>
       <p>Add remarks by commenting <code>/remark your feedback</code> (optionally <code>/score 8</code>) on the report's GitHub issue — or use <strong>✎ Add remark</strong> below.</p></div>
       <div class="actions"><button class="btn" id="export-all">⬇ Export all reports (CSV)</button></div></div>
       <div class="filters">
-        <select id="rguide" aria-label="Guide"><option value="">Guide: all</option>${guides.map((x) => `<option ${f.guide === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+        ${facSelect('rguide', f.guide)}
         <select id="rtype" aria-label="Type"><option value="">Type: all</option><option value="weekly" ${f.type === 'weekly' ? 'selected' : ''}>Weekly group reports</option><option value="individual" ${f.type === 'individual' ? 'selected' : ''}>Individual reports</option></select>
         <select id="rweek" aria-label="Week"><option value="">Week: all</option>${weeks().map((w) => `<option value="${w}" ${String(f.week) === String(w) ? 'selected' : ''}>Week ${w}</option>`).join('')}</select>
       </div>
@@ -591,7 +684,7 @@
     const f = S.filters.review;
     const base = canonical(S.ds.reports).filter((r) => {
       const g = S.idx.groups.get(r.groupId);
-      return (!f.guide || (g && g.guide === f.guide)) && (!f.type || r.type === f.type) && (!f.week || String(r.week) === String(f.week));
+      return (!f.guide || (g && g.faculty && g.faculty.github.toLowerCase() === f.guide)) && (!f.type || r.type === f.type) && (!f.week || String(r.week) === String(f.week));
     });
     const bad = (r) => r.flags.some((x) => FLAG_TEXT[x] && FLAG_TEXT[x][0] === 'bad');
     const tabs = {
@@ -601,10 +694,16 @@
       reviewed: ['Reviewed', base.filter((r) => r.remarks.length)],
       all: ['All', base],
     };
+    const mi = (S.ds.markIssues || []).filter((x) => { const g = S.idx.groups.get(x.groupId); return !f.guide || (g && g.faculty && g.faculty.github.toLowerCase() === f.guide) || String(x.by).toLowerCase() === f.guide; });
+    if (mi.length) tabs.marking = ['Marking problems', mi];
     if (S.ds.rejected.length) tabs.rejected = ['Rejected issues', S.ds.rejected];
     if (!tabs[f.tab]) f.tab = 'pending';
     $('#review-tabs').innerHTML = Object.entries(tabs).map(([k, [label, list]]) => `<button data-rtab="${k}" class="${f.tab === k ? 'active' : ''}">${label} <span class="count">${list.length}</span></button>`).join('');
     const list = tabs[f.tab][1];
+    if (f.tab === 'marking') {
+      $('#review-list').innerHTML = `<div class="card"><p class="muted small">These <code>/marks</code> comments were not (fully) recorded. Edit the comment on GitHub to fix it — the bot re-reads it automatically.</p>${markIssuesList(list)}</div>`;
+      return;
+    }
     if (f.tab === 'rejected') {
       $('#review-list').innerHTML = `<div class="card"><p class="muted small">These issues were ignored by the dashboard. Fix them on GitHub (edit the issue) or close them as "not planned".</p>
         <table class="data"><thead><tr><th>Issue</th><th>Title</th><th>Reason</th></tr></thead><tbody>${list.map((x) => `<tr><td>${safeUrl(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">#${esc(x.issue)}</a>` : '#' + esc(x.issue)}</td><td>${esc(x.title)}</td><td>${esc(x.reason)}</td></tr>`).join('')}</tbody></table></div>`;
@@ -696,11 +795,16 @@
           <p>Open any report on GitHub (or use <em>✎ Add remark</em> in the <a href="#/review">review queue</a>) and comment:</p>
           <table class="data cmds"><tbody>
             <tr><td><code>/remark Good progress, add test cases.</code></td><td>Records a remark (multi-line allowed).</td></tr>
-            <tr><td><code>/score 8</code> or <code>/score 4/5</code></td><td>Optional score; can be on the line after <code>/remark</code>.</td></tr>
+            <tr><td><code>/score 8</code> or <code>/score 4/5</code></td><td>Optional rating of the report; can be on the line after <code>/remark</code>.</td></tr>
+            <tr><td><pre class="code" style="margin:0">/marks week 5
+22CE001: 8
+22CE002: 7.5
+22CE003: 9</pre></td><td><strong>Weekly marks for individual students</strong> (out of ${maxWeek()}), one line per student by roll number or GitHub username. Post on the group's weekly report (or its registration issue if the group missed the week). The bot reacts 👍 when recorded, 😕 if something needs fixing. Easiest: use <strong>✎ Enter marks</strong> on your <a href="#/faculty">faculty dashboard</a>.</td></tr>
+            <tr><td><code>/marks 8</code> on an individual report</td><td>Marks for that student for that week.</td></tr>
             <tr><td>Comment on a <em>registration</em> issue</td><td>Group-level remark (e.g. project approval).</td></tr>
             <tr><td>Close an issue as <em>not planned</em> or add label <code>excluded</code></td><td>Removes spam or duplicates from the dashboard.</td></tr>
           </tbody></table>
-          <p class="small muted" style="margin-top:10px">Only the repository owner and usernames listed under <code>faculty</code> in <code>config.json</code> can record remarks. Students commenting <code>/remark</code> are ignored.</p></section>
+          <p class="small muted" style="margin-top:10px">Remarks can be added by any configured faculty or coordinator. <strong>Marks</strong> are accepted only from the group's assessing faculty (set in <code>config.json</code>) or a coordinator. Students' <code>/remark</code> and <code>/marks</code> comments are ignored. To change marks, post them again (the latest entry counts) or edit your comment.</p></section>
       </div>
       <section class="card section"><h2>Automated checks on every report</h2>
         <div class="table-wrap"><table class="data"><tbody>
@@ -714,6 +818,187 @@
       <section class="card section"><h2>Administration</h2>
         <p>Semester settings live in <code>config.json</code> in the <a href="${esc(S.ds.repoUrl)}" target="_blank" rel="noopener">tracker repository</a>: semester start date (${fmtDate(c.semesterStart)}), number of weeks (${esc(c.totalWeeks)}), grace days (${esc(c.graceDays)}), faculty GitHub usernames and the milestone list. Commit a change and the dashboard is rebuilt within a few minutes. The data also refreshes nightly.</p>
         <p class="muted small">Data last generated ${fmtDateTime(S.ds.generatedAt)}. <a href="?demo#/">Explore the demo with sample data</a>.</p></section>`;
+  }
+
+  // ------------------------------------------------------ faculty views --
+  function facultyStats(f) {
+    const groups = groupsOfFaculty(f);
+    const ids = new Set(groups.map((g) => g.id));
+    const reports = canonical(S.ds.reports).filter((r) => ids.has(r.groupId));
+    const mp = marksProgress(groups);
+    return {
+      groups, students: groups.reduce((a, g) => a + g.members.length, 0),
+      awaiting: reports.filter((r) => !r.remarks.length).length,
+      attention: reports.filter((r) => r.flags.some((x) => FLAG_TEXT[x] && FLAG_TEXT[x][0] === 'bad')).length,
+      problems: (S.ds.markIssues || []).filter((x) => ids.has(x.groupId) || String(x.by).toLowerCase() === f.key).length,
+      mp,
+    };
+  }
+
+  function facultyTable() {
+    if (!S.idx.faculty.length) return '';
+    const unassigned = S.ds.groups.filter((g) => !g.faculty);
+    return `<section class="card"><div class="card-head"><h2>Faculty & assessment progress</h2><a class="small" href="#/faculty">Faculty dashboards →</a></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Faculty</th><th>Groups</th><th class="num">Students</th><th class="num">Awaiting remarks</th><th class="num">Marks entered</th><th class="num">Marking problems</th></tr></thead><tbody>
+      ${S.idx.faculty.map((f) => {
+        const s = facultyStats(f);
+        return `<tr class="clickable" data-href="${facultyHref(f)}"><td><strong>${esc(f.name)}</strong>${f.placeholder ? ' <span class="chip warn">set GitHub username</span>' : `<div class="muted small">${esc(f.github)}</div>`}</td>
+          <td><div class="chips">${s.groups.map((g) => `<span class="gid">${esc(g.id)}</span>`).join('') || '<span class="muted">none registered yet</span>'}</div></td>
+          <td class="num">${s.students}</td><td class="num">${s.awaiting}</td>
+          <td class="num">${s.mp.need ? `${pct(s.mp.have, s.mp.need)}%` : '—'}<div class="muted small">${s.mp.have}/${s.mp.need}</div></td>
+          <td class="num">${s.problems ? `<span class="chip bad">${s.problems}</span>` : '0'}</td></tr>`;
+      }).join('')}
+      ${unassigned.length ? `<tr><td colspan="6"><span class="chip bad">Not assigned to any faculty</span> ${unassigned.map((g) => `<a class="gid" href="${groupHref(g.id)}">${esc(g.id)}</a>`).join(' ')} <span class="muted small">— add these group numbers to a faculty in config.json</span></td></tr>` : ''}
+      </tbody></table></div></section>`;
+  }
+
+  function viewFacultyList() {
+    return `<div class="page-head"><div><div class="eyebrow">Faculty</div><h1>Faculty dashboards</h1>
+      <p>Each faculty assesses the groups assigned to them in <code>config.json</code>. Open your dashboard to review reports and enter weekly marks. Bookmark it for quick access.</p></div></div>
+      <div class="fac-grid">${S.idx.faculty.map((f) => {
+        const s = facultyStats(f);
+        return `<a class="card fac-card" href="${facultyHref(f)}"><div style="display:flex;gap:10px;align-items:center">${avatar(f.name)}<div><h3 style="margin:0">${esc(f.name)}</h3>
+          <div class="muted small ${f.placeholder ? 'placeholder' : ''}">${f.placeholder ? '⚠ GitHub username not set' : esc(f.github)}</div></div></div>
+          <div class="chips">${f.groups.map((id) => `<span class="gid" style="${S.idx.groups.has(id) ? '' : 'opacity:.45'}" title="${S.idx.groups.has(id) ? '' : 'Not registered yet'}">${esc(id)}</span>`).join('')}</div>
+          <div class="stats"><div><b>${s.students}</b>students</div><div><b>${s.awaiting}</b>awaiting remark</div><div><b>${s.mp.need ? pct(s.mp.have, s.mp.need) + '%' : '—'}</b>marks entered</div></div></a>`;
+      }).join('') || '<div class="card empty">No faculty configured. Add them to <code>config.json</code>.</div>'}</div>
+      ${S.idx.coordinators.length ? `<p class="muted small section">Coordinators (can mark any group): ${S.idx.coordinators.map(esc).join(', ')}</p>` : ''}`;
+  }
+
+  function viewFaculty(key) {
+    const f = S.idx.facultyByKey.get(String(key).toLowerCase());
+    if (!f) return notFound('Faculty not found.');
+    const s = facultyStats(f);
+    const ids = new Set(s.groups.map((g) => g.id));
+    const pending = canonical(S.ds.reports).filter((r) => ids.has(r.groupId) && !r.remarks.length).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    const problems = (S.ds.markIssues || []).filter((x) => ids.has(x.groupId) || String(x.by).toLowerCase() === f.key);
+    const pd = pastDueWeeks();
+    const suggestWeek = (g) => pd.find((w) => g.members.some((m) => !studentMarks(memberKey(m)).has(w))) || pd[pd.length - 1] || 1;
+    return `<div class="page-head"><div><div class="eyebrow"><a href="#/faculty">Faculty</a> / ${esc(f.name)}</div>
+      <h1 style="display:flex;gap:12px;align-items:center">${avatar(f.name)} ${esc(f.name)}</h1>
+      <p>${f.placeholder ? '<span class="chip warn">GitHub username not set in config.json — marks from this faculty cannot be accepted yet</span>' : `GitHub <strong>${esc(f.github)}</strong> · `}Assessing ${plural(s.groups.length, 'group')}, ${plural(s.students, 'student')}.</p></div>
+      <div class="actions"><button class="btn" id="export-fac-marks">⬇ Marks CSV</button><button class="btn" onclick="window.print()">🖨 Print</button></div></div>
+      <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+        <div class="kpi"><div class="label">Groups / students</div><div class="value">${s.groups.length} / ${s.students}</div></div>
+        <div class="kpi"><div class="label">Marks entered</div><div class="value">${s.mp.need ? pct(s.mp.have, s.mp.need) + '%' : '—'}</div><div class="sub">${s.mp.have} of ${s.mp.need} student-weeks due</div></div>
+        <div class="kpi"><div class="label">Reports awaiting remark</div><div class="value">${s.awaiting}</div></div>
+        <div class="kpi"><div class="label">Marking problems</div><div class="value">${problems.length}</div><div class="sub">${problems.length ? 'see below' : 'none'}</div></div>
+      </section>
+      ${problems.length ? `<section class="card"><div class="card-head"><h2>Marking problems</h2><span class="muted small">These marks were not recorded — fix the comment on GitHub (edit it) and they will be picked up.</span></div>${markIssuesList(problems)}</section>` : ''}
+      ${s.groups.map((g) => `<section class="card"><div class="card-head"><h2><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span></a> ${esc(g.title)}</h2>
+          <div class="actions"><button class="btn primary sm" data-marks="${esc(g.id)}" data-week="${suggestWeek(g)}">✎ Enter marks · week ${suggestWeek(g)}</button></div></div>
+          <p class="muted small" style="margin-top:-6px">Click a week number to enter or change that week's marks. Out of ${maxWeek()} per week; total out of ${maxTotal()}, final scaled to ${finalOutOf()}.</p>
+          ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: g })}</section>`).join('') || `<div class="card empty"><h3>No assigned groups have registered yet</h3><p>Assigned group numbers: ${f.groups.map(esc).join(', ') || 'none'}</p></div>`}
+      <section class="card"><div class="card-head"><h2>Reports awaiting your remarks</h2><span class="muted small">${pending.length}</span></div>
+        ${pending.length ? `<div class="table-wrap"><table class="data"><tbody>${pending.slice(0, 40).map((r) => `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td>Week ${esc(r.week)}</td>
+          <td>${r.type === 'weekly' ? 'Group report' : esc(r.studentName || r.author)}</td><td>${rel(r.createdAt)}</td><td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
+          <td class="nowrap">${safeUrl(r.url) ? `<button class="btn sm" data-remark="${esc(r.issue)}">✎ Add remark</button>` : ''}</td></tr>`).join('')}</tbody></table></div>${pending.length > 40 ? `<p class="small muted"><a href="#/review">See all in the review queue</a></p>` : ''}` : '<p class="muted">All caught up 🎉</p>'}</section>`;
+  }
+
+  function markIssuesList(list) {
+    return `<div class="table-wrap"><table class="data"><thead><tr><th>Where</th><th>By</th><th>When</th><th>Problem</th></tr></thead><tbody>${list.map((x) => `<tr>
+      <td><span class="gid">${esc(x.groupId || '?')}</span> ${safeUrl(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">comment on #${esc(x.issue)} ↗</a>` : `#${esc(x.issue)}`}</td>
+      <td>${esc(facultyName(x.by))}</td><td class="nowrap">${fmtDate(x.at)}</td><td>${x.problems.map((p) => `<div>⚠ ${esc(p)}</div>`).join('')}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function viewMarks() {
+    const f = S.filters.marks || (S.filters.marks = {});
+    return `<div class="page-head"><div><div class="eyebrow">Assessment</div><h1>Marksheet</h1>
+      <p>Weekly marks given by the assessing faculty, out of ${maxWeek()} per week. Total out of ${maxTotal()}, final scaled to ${finalOutOf()}. Unmarked weeks count as zero in the total.</p></div>
+      <div class="actions"><button class="btn" id="export-marks">⬇ Export marksheet (CSV)</button><button class="btn" onclick="window.print()">🖨 Print</button></div></div>
+      <div class="filters"><input type="search" id="mq" placeholder="Search name, roll no., group…" value="${esc(f.q || '')}" aria-label="Search">
+        <select id="mfac" aria-label="Faculty"><option value="">Faculty: all</option>${S.idx.faculty.map((x) => `<option value="${esc(x.key)}" ${f.fac === x.key ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+        <select id="mgroup" aria-label="Group"><option value="">Group: all</option>${S.ds.groups.map((g) => `<option value="${esc(g.id)}" ${f.group === g.id ? 'selected' : ''}>${esc(g.id)}</option>`).join('')}</select></div>
+      ${(S.ds.markIssues || []).length ? `<div class="callout warn" style="margin-bottom:14px">${plural(S.ds.markIssues.length, 'marking comment')} could not be fully recorded. <a href="#/review?tab=marking">Review problems</a></div>` : ''}
+      <div class="card" style="padding:8px"><div id="marks-table"></div></div>`;
+  }
+
+  function marksRows() {
+    const f = S.filters.marks || {};
+    const q = (f.q || '').toLowerCase().trim();
+    const rows = [];
+    for (const g of groupsByFaculty()) {
+      if (f.group && g.id !== f.group) continue;
+      if (f.fac && !(g.faculty && g.faculty.github.toLowerCase() === f.fac)) continue;
+      for (const m of g.members) if (!q || [m.name, m.roll, m.github, g.id, g.title].join(' ').toLowerCase().includes(q)) rows.push({ member: m, group: g });
+    }
+    return rows;
+  }
+  const renderMarks = () => { $('#marks-table').innerHTML = marksheet(marksRows(), { groupHeaders: true }); };
+
+  function exportMarksCsv(rows, filename) {
+    const head = ['Roll no.', 'Student name', 'GitHub', 'Group', 'Project title', 'Assessing faculty', ...weeks().map((w) => `Week ${w}`), `Total (/${maxTotal()})`, `Final (/${finalOutOf()})`, 'Weeks marked'];
+    const lines = rows.map(({ member, group }) => {
+      const map = studentMarks(memberKey(member));
+      const t = marksTotal(memberKey(member));
+      return [member.roll, member.name, member.github, group.id, group.title, groupFacultyName(group), ...weeks().map((w) => (map.has(w) ? map.get(w).value : '')), t.sum, t.final, t.count];
+    });
+    downloadCsv([head, ...lines], filename);
+  }
+
+  function downloadCsv(table, filename) {
+    const cellv = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+    const csv = table.map((r) => r.map(cellv).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast(`Exported ${plural(table.length - 1, 'row')}`);
+  }
+
+  // ------------------------------------------------------- marks entry --
+  function openMarks(groupId, week) {
+    const g = S.idx.groups.get(groupId);
+    if (!g) return;
+    const dlg = $('#marks-dialog');
+    const wSel = $('#marks-week');
+    const upto = Math.max(1, S.ds.currentWeek);
+    wSel.innerHTML = weeks().filter((w) => w <= upto).map((w) => `<option value="${w}" ${w === Number(week) ? 'selected' : ''}>Week ${w}</option>`).join('');
+    $('#marks-title').textContent = `Enter marks · ${g.id}`;
+    $('#marks-sub').textContent = `${g.title} · assessing faculty: ${groupFacultyName(g)} · out of ${maxWeek()}`;
+    const target = (w) => {
+      const r = groupWeekly(g.id).get(w);
+      return r && safeUrl(r.url) ? { url: r.url, label: `the week ${w} group report (#${r.issue})` } : safeUrl(g.url) ? { url: g.url, label: `the group's registration issue (#${g.issue}) — no week ${w} report was submitted` } : null;
+    };
+    const fill = () => {
+      const w = Number(wSel.value);
+      $('#marks-rows').innerHTML = g.members.map((m, i) => {
+        const cur = studentMarks(memberKey(m)).get(w);
+        const ir = studentWeekly(m.github).get(w);
+        return `<tr><td>${esc(m.roll || '—')}</td><td><strong>${esc(m.name)}</strong></td>
+          <td>${ir ? `<a href="${reportHref(ir)}" target="_blank">${ir.late ? 'Late' : 'Submitted'} · ${verChip(ir)}</a>` : '<span class="chip bad">Not submitted</span>'}</td>
+          <td class="num"><input type="number" min="0" max="${maxWeek()}" step="0.5" data-i="${i}" value="${cur ? fmtNum(cur.value) : ''}" aria-label="Marks for ${esc(m.name)}"> <span class="muted">/ ${maxWeek()}</span></td></tr>`;
+      }).join('');
+      $$('#marks-rows input').forEach((inp) => inp.addEventListener('input', preview));
+      preview();
+    };
+    const preview = () => {
+      const w = Number(wSel.value);
+      const lines = $$('#marks-rows input').filter((inp) => inp.value !== '').map((inp) => {
+        const m = g.members[Number(inp.dataset.i)];
+        return `${m.roll || m.github}: ${inp.value}`;
+      });
+      $('#marks-preview').textContent = `/marks week ${w}\n${lines.join('\n')}`;
+      const t = target(w);
+      $('#marks-hint').innerHTML = t ? `This is copied to your clipboard. Paste it as a comment on ${esc(t.label)} and click <em>Comment</em>. The bot reacts 👍 when the marks are recorded.`
+        : 'Sample data — these reports are not on GitHub. In live mode this opens the right issue for you.';
+      $('#marks-go').textContent = t ? 'Copy & open GitHub ↗' : 'Copy';
+    };
+    wSel.onchange = fill;
+    $('#marks-cancel').onclick = () => dlg.close();
+    $('#marks-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const bad = $$('#marks-rows input').find((inp) => inp.value !== '' && !(Number(inp.value) >= 0 && Number(inp.value) <= maxWeek()));
+      if (bad) { bad.focus(); toast(`Marks must be between 0 and ${maxWeek()}`); return; }
+      if (!$$('#marks-rows input').some((inp) => inp.value !== '')) { toast('Enter marks for at least one student'); return; }
+      try { await navigator.clipboard.writeText($('#marks-preview').textContent); toast('Marks copied — paste them as a comment on GitHub.'); } catch { toast('Copy the text from the preview box and paste it on GitHub.'); }
+      const t = target(Number(wSel.value));
+      if (t) window.open(t.url + '#issuecomment-new', '_blank', 'noopener');
+      dlg.close();
+    };
+    fill();
+    dlg.showModal();
   }
 
   function notFound(msg = 'Page not found.') {
@@ -791,6 +1076,8 @@
       case 'student': html = viewStudent(parts[1]); break;
       case 'report': html = viewReport(parts[1]); break;
       case 'review': html = viewReview(q); break;
+      case 'marks': html = viewMarks(); break;
+      case 'faculty': html = parts[1] ? viewFaculty(parts[1]) : viewFacultyList(); break;
       case 'submit': html = viewSubmit(q); break;
       case 'help': html = viewHelp(); break;
       default: html = notFound();
@@ -832,12 +1119,27 @@
       renderReview();
     }
     if (top === 'submit') wireSubmit();
+    if (top === 'marks') {
+      const f = S.filters.marks || (S.filters.marks = {});
+      $('#mq').addEventListener('input', (e) => { f.q = e.target.value; renderMarks(); });
+      $('#mfac').addEventListener('change', (e) => { f.fac = e.target.value; renderMarks(); });
+      $('#mgroup').addEventListener('change', (e) => { f.group = e.target.value; renderMarks(); });
+      $('#export-marks').onclick = () => exportMarksCsv(marksRows(), `marksheet-${today()}.csv`);
+      renderMarks();
+    }
+    if (top === 'faculty' && parts[1]) {
+      const fac = S.idx.facultyByKey.get(parts[1].toLowerCase());
+      const b = $('#export-fac-marks', app);
+      if (fac && b) b.onclick = () => exportMarksCsv(groupsOfFaculty(fac).flatMap((g) => g.members.map((m) => ({ member: m, group: g }))), `marks-${fac.key}-${today()}.csv`);
+    }
   }
 
   // ------------------------------------------------------- global events --
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-remark]');
-    if (b) { e.preventDefault(); e.stopPropagation(); openRemark(b.dataset.remark); }
+    if (b) { e.preventDefault(); e.stopPropagation(); openRemark(b.dataset.remark); return; }
+    const mk = e.target.closest('[data-marks]');
+    if (mk) { e.preventDefault(); e.stopPropagation(); openMarks(mk.dataset.marks, mk.dataset.week); }
   }, true);
 
   const tip = $('#tooltip');

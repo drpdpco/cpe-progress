@@ -34,7 +34,9 @@
         <a href="#/" data-nav="">Overview</a>
         <a href="#/groups" data-nav="groups">Groups</a>
         <a href="#/students" data-nav="students">Students</a>
-        <a href="#/review" data-nav="review">Faculty review</a>
+        <a href="#/marks" data-nav="marks">Marks</a>
+        <a href="#/faculty" data-nav="faculty">Faculty</a>
+        <a href="#/review" data-nav="review">Review</a>
         <a href="#/submit" data-nav="submit" class="nav-cta">Submit report</a>
         <a href="#/help" data-nav="help">Help</a>
         <button class="icon-btn" id="theme-btn" aria-label="Toggle dark mode" title="Toggle dark mode">
@@ -79,6 +81,23 @@
       <div class="dialog-actions">
         <button type="button" class="btn" value="cancel" id="remark-cancel">Cancel</button>
         <button type="submit" class="btn primary" id="remark-go">Copy &amp; open GitHub ↗</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="marks-dialog" class="dialog wide">
+    <form method="dialog" id="marks-form">
+      <h3 id="marks-title">Enter marks</h3>
+      <p class="muted small" id="marks-sub"></p>
+      <div class="field" style="max-width:160px"><label for="marks-week">Week</label><select id="marks-week"></select></div>
+      <table class="data marks-input"><thead><tr><th>Roll no.</th><th>Student</th><th>Individual report</th><th class="num">Marks</th></tr></thead><tbody id="marks-rows"></tbody></table>
+      <div class="preview-box">
+        <span class="muted small" id="marks-hint"></span>
+        <pre id="marks-preview"></pre>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="marks-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="marks-go">Copy &amp; open GitHub ↗</button>
       </div>
     </form>
   </dialog>

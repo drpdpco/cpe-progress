@@ -228,10 +228,76 @@ function findBotComment(comments, botLogin = DEFAULT_BOT) {
   return found;
 }
 
+// ------------------------------------------------------ faculty & marks --
+
+/** Accepts the current shape ({github,name,groups}[] + coordinators) and the legacy string list. */
+function facultyConfig(config) {
+  const list = [];
+  const coordinators = (config.coordinators || []).map((s) => String(s).toLowerCase());
+  for (const f of config.faculty || []) {
+    if (typeof f === 'string') coordinators.push(f.toLowerCase());
+    else if (f && f.github) list.push({ github: String(f.github), name: f.name || f.github, groups: (f.groups || []).map(normalizeGroupId) });
+  }
+  return { list, coordinators };
+}
+
+function facultyForGroup(config, groupId) {
+  const f = facultyConfig(config).list.find((x) => x.groups.includes(groupId));
+  return f ? { github: f.github, name: f.name } : null;
+}
+
+const loginOf = (c) => String((c.user && c.user.login) || '').toLowerCase();
+
 function isFaculty(comment, config) {
-  const login = String(comment.user && comment.user.login || '').toLowerCase();
-  const fac = (config.faculty || []).map((s) => String(s).toLowerCase());
-  return fac.includes(login) || comment.author_association === 'OWNER';
+  const login = loginOf(comment);
+  const { list, coordinators } = facultyConfig(config);
+  return comment.author_association === 'OWNER' || coordinators.includes(login) || list.some((f) => f.github.toLowerCase() === login);
+}
+
+/** Marks may only be given by the group's assessing faculty, a coordinator or the repository owner. */
+function canAssess(comment, group, config) {
+  const login = loginOf(comment);
+  if (comment.author_association === 'OWNER' || facultyConfig(config).coordinators.includes(login)) return true;
+  return !!(group && group.faculty && group.faculty.github.toLowerCase() === login);
+}
+
+const memberKey = (m) => String(m.github || m.roll || m.name || '').toLowerCase();
+
+function findMember(group, who) {
+  const w = String(who || '').replace(/^@/, '').toLowerCase();
+  if (!w) return null;
+  return group.members.find((m) => (m.roll && m.roll.toLowerCase() === w) || (m.github && m.github.toLowerCase() === w)) || null;
+}
+
+/**
+ * `/marks week 5` followed by one line per student (`ROLL: 8`, `github-user 7/10`),
+ * or `/marks 8` on an individual report. Returns null when the comment has no /marks command.
+ */
+function parseMarksCommand(body) {
+  const lines = String(body || '').replace(/\r\n/g, '\n').split('\n');
+  const i = lines.findIndex((l) => /^[ \t]*\/marks?\b/i.test(l));
+  if (i < 0) return null;
+  const errors = [];
+  const entries = [];
+  let week = null;
+  let single = null;
+  let rest = lines[i].replace(/^[ \t]*\/marks?\b/i, '').trim();
+  const wm = rest.match(/^(?:week|wk|w)\s*[-:#]?\s*(\d+)\b\s*[:,-]?\s*/i);
+  if (wm) { week = Number(wm[1]); rest = rest.slice(wm[0].length).trim(); }
+  if (rest) {
+    const sm = rest.match(/^[:=-]?\s*(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?\s*$/);
+    if (sm) single = { value: Number(sm[1]), outOf: sm[2] ? Number(sm[2]) : null };
+    else errors.push(rest);
+  }
+  for (const raw of lines.slice(i + 1)) {
+    const l = raw.trim();
+    if (!l || l.startsWith('```') || l.startsWith('>') || l.startsWith('<!--')) continue;
+    if (l.startsWith('/')) break;
+    const m = l.match(/^(?:[-*]\s*)?@?([A-Za-z0-9][A-Za-z0-9._-]*?)\s*(?:[:=|,\t–]|\s-\s|\s)\s*(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?\s*$/);
+    if (m) entries.push({ who: m[1], value: Number(m[2]), outOf: m[3] ? Number(m[3]) : null });
+    else errors.push(l);
+  }
+  return { week, single, entries, errors };
 }
 
 function extractRemarks(comments, config, botLogin = DEFAULT_BOT) {
@@ -394,6 +460,7 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
   const groupMap = new Map();
   const reports = [];
   const rejected = [];
+  const contexts = []; // issues whose comments may carry /marks
   const sorted = issues.filter((i) => !i.pull_request).sort((a, b) => a.number - b.number);
 
   for (const issue of sorted) {
@@ -409,18 +476,24 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
         rejected.push({ issue: issue.number, url: issue.html_url, title: issue.title, reason: `Duplicate registration — ${g.id} is already registered in #${groupMap.get(g.id).issue}` });
         continue;
       }
+      g.faculty = facultyForGroup(config, g.id);
+      if (!g.faculty) g.flags.push('no-faculty');
       if (!g.repo) g.flags.push('repo-invalid');
       if (!g.members.length) g.flags.push('no-members');
       groupMap.set(g.id, g);
       groups.push(g);
+      contexts.push({ type, issue: issue.number, url: issue.html_url, groupId: g.id, week: null, author: g.author });
     } else {
       const r = parseReport(issue, type);
       r.remarks = remarks;
       const bc = findBotComment(cs, botLogin);
       r._bot = bc ? decodeData(bc.body) : null;
       reports.push(r);
+      contexts.push({ type, issue: issue.number, url: issue.html_url, groupId: r.groupId, week: r.week, author: r.author });
     }
   }
+
+  const { marks, markIssues, reactions } = resolveMarks({ contexts, byIssue, groupMap, config, botLogin });
 
   for (const r of reports) {
     const g = groupMap.get(r.groupId);
@@ -477,8 +550,67 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
     currentWeek: currentWeek(config, now),
     groups,
     reports,
+    marks,
+    markIssues,
     rejected,
+    _reactions: reactions,
   };
+}
+
+function resolveMarks({ contexts, byIssue, groupMap, config, botLogin }) {
+  const max = Number(config.marksPerWeek) || 10;
+  const found = [];
+  for (const ctx of contexts) {
+    for (const c of byIssue.get(ctx.issue) || []) {
+      if (!c.user || c.user.login === botLogin || !isFaculty(c, config)) continue;
+      let cmd = parseMarksCommand(c.body);
+      if (!cmd && ctx.type === 'individual') {
+        const f = parseFacultyCommand(c.body);
+        if (f && f.score !== null) cmd = { week: null, single: { value: f.score, outOf: f.outOf }, entries: [], errors: [] };
+      }
+      if (cmd) found.push({ ctx, c, cmd });
+    }
+  }
+  found.sort((a, b) => Date.parse(a.c.created_at) - Date.parse(b.c.created_at) || (a.c.id || 0) - (b.c.id || 0));
+
+  const map = new Map();
+  const markIssues = [];
+  const reactions = [];
+  for (const { ctx, c, cmd } of found) {
+    const problems = [];
+    const login = c.user.login;
+    const g = groupMap.get(ctx.groupId);
+    if (!g) problems.push(`group "${ctx.groupId || '?'}" is not registered`);
+    else if (!canAssess(c, g, config)) problems.push(`${login} is not the assessing faculty for ${g.id}${g.faculty ? ` (assigned: ${g.faculty.name})` : ''}`);
+    else {
+      const week = cmd.week !== null ? cmd.week : ctx.week;
+      if (!(week >= 1 && week <= config.totalWeeks)) problems.push(`week is missing or invalid — write "/marks week N" (1–${config.totalWeeks})`);
+      else {
+        const entries = cmd.entries.map((e) => ({ ...e, member: findMember(g, e.who) }));
+        if (cmd.single) {
+          if (ctx.type === 'individual') entries.unshift({ who: ctx.author, value: cmd.single.value, outOf: cmd.single.outOf, member: findMember(g, ctx.author) });
+          else problems.push('give marks per student, one line each: "ROLL-NO: marks"');
+        }
+        if (!entries.length && !cmd.single) problems.push('no student marks found under /marks');
+        for (const e of entries) {
+          const outOf = e.outOf || max;
+          if (!e.member) { problems.push(`"${e.who}" is not a member of ${g.id} (use roll number or GitHub username)`); continue; }
+          if (!(e.value >= 0 && e.value <= outOf)) { problems.push(`${e.who}: ${e.value} is outside 0–${outOf}`); continue; }
+          const key = memberKey(e.member);
+          map.set(`${key}|${week}`, {
+            student: key, roll: e.member.roll, name: e.member.name, groupId: g.id, week,
+            value: Math.round((e.value / outOf) * max * 100) / 100, raw: e.value, outOf,
+            by: login, at: c.created_at, issue: ctx.issue, url: c.html_url || null,
+          });
+        }
+      }
+      for (const err of cmd.errors) problems.push(`could not read "${String(err).slice(0, 60)}"`);
+    }
+    if (problems.length) markIssues.push({ issue: ctx.issue, issueUrl: ctx.url || null, groupId: ctx.groupId, by: login, at: c.created_at, url: c.html_url || null, problems });
+    if (c.id) reactions.push({ commentId: c.id, content: problems.length ? 'confused' : '+1', has: !!(c.reactions && c.reactions[problems.length ? 'confused' : '+1'] > 0) });
+  }
+  const marks = [...map.values()].sort((a, b) => a.groupId.localeCompare(b.groupId, 'en', { numeric: true }) || a.student.localeCompare(b.student) || a.week - b.week);
+  return { marks, markIssues, reactions };
 }
 
 function desiredLabels(item, kind) {
@@ -499,5 +631,6 @@ module.exports = {
   slug, parseIssueForm, renderFormBody, normalizeGroupId, parseMembers, parseCommits, parseDate, parseRepo,
   parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, weekDueDate, weekRange, isLate,
   currentWeek, encodeData, decodeData, findBotComment, isFaculty, extractRemarks, renderBotComment,
+  facultyConfig, facultyForGroup, canAssess, memberKey, findMember, parseMarksCommand, resolveMarks,
   parseRegistration, parseReport, isMember, buildDataset, desiredLabels, groupComments,
 };

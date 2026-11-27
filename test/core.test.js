@@ -153,3 +153,69 @@ test('renderBotComment neutralises mentions and table-breaking text', () => {
   assert.ok(!body.includes(' @everyone'));
   assert.ok(body.includes('A \\| @​everyone'));
 });
+
+// ------------------------------------------------------------- marks ----
+const mcfg = {
+  ...config, marksPerWeek: 10, coordinators: ['coord'],
+  faculty: [{ github: 'fac-a', name: 'Prof A', groups: ['G01'] }, { github: 'fac-b', name: 'Prof B', groups: ['G02'] }],
+};
+
+test('parseMarksCommand reads week headers, per-student lines and single values', () => {
+  assert.deepEqual(core.parseMarksCommand('/marks week 3\n22CE001: 8\n- @alice 7/10\nbob - 9\n\nnonsense line here'), {
+    week: 3, single: null,
+    entries: [{ who: '22CE001', value: 8, outOf: null }, { who: 'alice', value: 7, outOf: 10 }, { who: 'bob', value: 9, outOf: null }],
+    errors: ['nonsense line here'],
+  });
+  assert.deepEqual(core.parseMarksCommand('/marks 8.5'), { week: null, single: { value: 8.5, outOf: null }, entries: [], errors: [] });
+  assert.deepEqual(core.parseMarksCommand('/marks w12 4/5'), { week: 12, single: { value: 4, outOf: 5 }, entries: [], errors: [] });
+  assert.equal(core.parseMarksCommand('/remark nice'), null);
+});
+
+test('faculty assignment comes from config, legacy string lists still work', () => {
+  assert.deepEqual(core.facultyForGroup(mcfg, 'G02'), { github: 'fac-b', name: 'Prof B' });
+  assert.equal(core.facultyForGroup(mcfg, 'G09'), null);
+  assert.deepEqual(core.facultyConfig({ faculty: ['Old-Prof'] }).coordinators, ['old-prof']);
+});
+
+function marksFixture() {
+  const reg = (n, gid, members) => ({
+    number: n, title: `[Registration] ${gid}`, html_url: `u/${n}`, state: 'open', labels: [{ name: 'group-registration' }], user: { login: 'x' },
+    created_at: '2027-01-04T05:00:00Z', body: core.renderFormBody(core.FORM_LABELS.registration, { group_number: gid, project_title: 'P', group_members: members }),
+  });
+  const rep = (n, type, gid, week, login) => ({
+    number: n, title: `[${type}]`, html_url: `u/${n}`, state: 'open', labels: [{ name: core.TYPE_LABELS[type] }], user: { login }, created_at: '2027-01-09T05:00:00Z',
+    body: core.renderFormBody(core.FORM_LABELS[type], { group_number: gid, week_number: String(week), report_date: '2027-01-09' }),
+  });
+  return [
+    reg(1, 'G01', '22CE001 | Alice | alice\n22CE002 | Bob | bob'),
+    reg(2, 'G02', '22CE010 | Carol | carol'),
+    rep(3, 'weekly', 'G01', 1, 'alice'),
+    rep(4, 'individual', 'G01', 2, 'bob'),
+  ];
+}
+const cm = (id, issue, login, body, at, extra = {}) => ({ id, issue_number: issue, user: { login }, author_association: 'NONE', body, created_at: at, ...extra });
+
+test('marks: assigned faculty, coordinators and owner only; latest wins; problems reported', () => {
+  const comments = [
+    cm(1, 3, 'fac-a', '/marks\n22CE001: 8\nbob: 6', '2027-01-10T00:00:00Z'), // week from report (1)
+    cm(2, 3, 'fac-b', '/marks\n22CE001: 2', '2027-01-10T01:00:00Z'), // not assigned to G01
+    cm(3, 3, 'alice', '/marks\n22CE001: 10', '2027-01-10T02:00:00Z'), // student: ignored silently
+    cm(4, 1, 'coord', '/marks week 1\n22CE001: 9\nzed: 5', '2027-01-11T00:00:00Z'), // overrides #1 for alice, zed unknown
+    cm(5, 4, 'fac-a', '/score 4/5', '2027-01-12T00:00:00Z', { reactions: { '+1': 1 } }), // individual report: bob week 2 = 8/10
+    cm(6, 1, 'fac-a', '/marks\n22CE002: 7', '2027-01-12T00:00:00Z'), // registration without week
+    cm(7, 2, 'owner', '/marks week 1\ncarol 11', '2027-01-12T00:00:00Z', {}), // out of range (owner allowed)
+  ];
+  comments[6].author_association = 'OWNER';
+  const ds = core.buildDataset({ issues: marksFixture(), comments, config: mcfg, repo: 'o/r' });
+  const got = Object.fromEntries(ds.marks.map((m) => [`${m.student}|${m.week}`, [m.value, m.by]]));
+  assert.deepEqual(got, { 'alice|1': [9, 'coord'], 'bob|1': [6, 'fac-a'], 'bob|2': [8, 'fac-a'] });
+  const probs = ds.markIssues.map((x) => x.problems.join('; '));
+  assert.equal(probs.length, 4);
+  assert.match(probs[0], /fac-b is not the assessing faculty for G01/);
+  assert.match(probs[1], /"zed" is not a member/);
+  assert.match(probs[2], /week is missing/);
+  assert.match(probs[3], /11 is outside 0–10/);
+  assert.deepEqual(ds._reactions.map((r) => [r.commentId, r.content, r.has]),
+    [[1, '+1', false], [2, 'confused', false], [4, 'confused', false], [5, '+1', true], [6, 'confused', false], [7, 'confused', false]]);
+  assert.deepEqual(ds.groups.map((g) => g.faculty && g.faculty.name), ['Prof A', 'Prof B']);
+});

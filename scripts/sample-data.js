@@ -24,7 +24,18 @@ const DAY = 864e5;
 
 const now = new Date();
 const startMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (8 * 7 + 3) * DAY;
-const config = { ...baseConfig, semesterStart: new Date(startMs).toISOString().slice(0, 10), faculty: ['prof-demo', 'dr-demo-guide'] };
+const config = {
+  ...baseConfig,
+  semesterStart: new Date(startMs).toISOString().slice(0, 10),
+  coordinators: ['hod-demo'],
+  faculty: [
+    { github: 'kulkarni-demo', name: 'Prof. S. Kulkarni', groups: ['G01', 'G02', 'G03', 'G04'] },
+    { github: 'mehta-demo', name: 'Dr. A. Mehta', groups: ['G05', 'G06', 'G07', 'G08'] },
+    { github: 'joshi-demo', name: 'Prof. N. Joshi', groups: ['G09', 'G10', 'G11', 'G12'] },
+    { github: 'iyer-demo', name: 'Dr. P. Iyer', groups: ['G13', 'G14', 'G15', 'G16', 'G17'] },
+  ],
+};
+const facultyOf = (gid) => config.faculty.find((f) => f.groups.includes(gid));
 const curWeek = core.currentWeek(config, now);
 
 const FIRST = ['Aarav', 'Diya', 'Vivaan', 'Ananya', 'Aditya', 'Isha', 'Kabir', 'Meera', 'Arjun', 'Saanvi', 'Rohan', 'Kavya', 'Ishaan', 'Riya', 'Yash', 'Pooja', 'Om', 'Sneha', 'Harsh', 'Nidhi', 'Dev', 'Tanvi', 'Neel', 'Krisha', 'Parth', 'Jiya', 'Manav', 'Hetvi', 'Rudra', 'Aditi', 'Jay', 'Khushi'];
@@ -38,8 +49,16 @@ const PROJECTS = [
   ['AI Chatbot for College Admission Queries', 'Natural Language Processing'],
   ['Online Exam Proctoring with Anomaly Detection', 'Artificial Intelligence / Machine Learning'],
   ['Hostel & Mess Management Web Portal', 'Web Application'],
+  ['Library Book Recommendation Engine', 'Data Science / Analytics'],
+  ['Phishing URL Detection Browser Extension', 'Cyber Security'],
+  ['Serverless Alumni Networking Platform', 'Cloud Computing'],
+  ['Sign Language to Text Translator', 'Computer Vision'],
+  ['Smart Energy Meter with Usage Analytics', 'Internet of Things'],
+  ['Fake News Detection for Regional Languages', 'Natural Language Processing'],
+  ['Placement Preparation & Mock Interview Portal', 'Web Application'],
+  ['Medicine Reminder & Pharmacy Locator App', 'Mobile Application'],
+  ['Decentralised Voting System for Student Elections', 'Blockchain'],
 ];
-const GUIDES = ['Prof. S. Kulkarni', 'Dr. A. Mehta', 'Prof. N. Joshi', 'Dr. P. Iyer'];
 const COMMIT_MSGS = ['Add login and registration pages', 'Set up project structure and CI', 'Implement REST API for reports', 'Fix validation bug in form', 'Add unit tests for core module',
   'Integrate dataset preprocessing pipeline', 'Train baseline CNN model', 'Design database schema', 'Add dashboard charts', 'Refactor authentication middleware', 'Write SRS document draft',
   'Add UML diagrams', 'Connect sensors to MQTT broker', 'Deploy to staging server', 'Improve model accuracy with augmentation', 'Update README and setup guide'];
@@ -82,23 +101,24 @@ const mkComment = (issue, login, body, ms, assoc = 'NONE') => comments.push({
 
 const groups = PROJECTS.map(([title, domain], gi) => {
   const id = `G${String(gi + 1).padStart(2, '0')}`;
-  const size = 3 + (gi % 2);
+  const size = 4 + (gi % 3 === 1 ? 1 : 0);
   const members = Array.from({ length: size }, (_, k) => {
-    const first = FIRST[(gi * 4 + k) % FIRST.length];
-    const last = LAST[(gi * 3 + k * 5) % LAST.length];
-    return { roll: `22CE${String(gi * 4 + k + 1).padStart(3, '0')}`, name: `${first} ${last}`, github: `${first}-${last}`.toLowerCase() + '-demo' };
+    const n = gi * 5 + k;
+    const first = FIRST[n % FIRST.length];
+    const last = LAST[(n * 7 + gi) % LAST.length];
+    return { roll: `22CE${String(n + 1).padStart(3, '0')}`, name: `${first} ${last}`, github: `${first}-${last}-${n + 1}`.toLowerCase() };
   });
   const owner = `${members[0].github}`;
   const reg = mkIssue('registration', `[Registration] ${id} · ${title}`, {
-    group_number: id, project_title: title, project_domain: domain, division: gi < 4 ? 'A' : 'B', project_guide: GUIDES[gi % GUIDES.length],
+    group_number: id, project_title: title, project_domain: domain, division: gi < 9 ? 'A' : 'B',
     github_repository_url: `https://github.com/${owner}/${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30)}`,
     group_members: members.map((m) => `${m.roll} | ${m.name} | ${m.github}`).join('\n'),
     project_abstract: `This project, "${title}", addresses a real problem faced by students and staff on campus. The team will design, implement and evaluate a working prototype, documenting each phase of the software development life cycle.`,
   }, members[0].github, startMs + (gi % 3) * DAY + 10 * 3600e3);
-  return { id, title, members, reg, diligence: 0.72 + rand() * 0.26 };
+  return { id, title, members, reg, fac: facultyOf(id).github, diligence: 0.72 + rand() * 0.26, skill: members.map(() => 5.5 + rand() * 3.5) };
 });
-mkComment(groups[0].reg, 'prof-demo', '/remark Project approved. Scope is appropriate for a 15-week capstone.', startMs + 4 * DAY, 'OWNER');
-mkComment(groups[4].reg, 'prof-demo', '/remark Approved. Procure the hardware (sensors, ESP32) before week 4.', startMs + 4 * DAY, 'OWNER');
+mkComment(groups[0].reg, groups[0].fac, '/remark Project approved. Scope is appropriate for a 15-week capstone.', startMs + 4 * DAY);
+mkComment(groups[4].reg, groups[4].fac, '/remark Approved. Procure the hardware (sensors, ESP32) before week 4.', startMs + 4 * DAY);
 
 for (const g of groups) {
   for (let w = 1; w <= curWeek; w++) {
@@ -128,7 +148,7 @@ for (const g of groups) {
     if (!isCurrent && rand() < 0.72) {
       const text = late ? REMARKS[8] : pick(REMARKS);
       const score = 6 + Math.floor(rand() * 5);
-      mkComment(issue, pick(config.faculty), `/remark ${text}\n/score ${score}`, created + (1 + Math.floor(rand() * 3)) * DAY, 'OWNER');
+      mkComment(issue, g.fac, `/remark ${text}\n/score ${score}`, created + (1 + Math.floor(rand() * 3)) * DAY);
     }
     if (rand() < 0.15) mkComment(issue, pick(g.members).github, 'Updated the commit list as discussed in the review.', created + 2 * 3600e3, 'NONE');
 
@@ -144,10 +164,31 @@ for (const g of groups) {
         plan_for_next_week: 'Complete pending tasks from the sprint board.', challenges_faced: '',
       }, m.github, icreated);
       ii._shas = ishas;
-      if (!isCurrent && rand() < 0.35) mkComment(ii, pick(config.faculty), `/remark ${pick(REMARKS)}`, icreated + 2 * DAY, 'OWNER');
+      if (!isCurrent && rand() < 0.35) mkComment(ii, g.fac, `/remark ${pick(REMARKS)}`, icreated + 2 * DAY);
+      ii._member = m;
     }
   }
 }
+
+// Weekly marks: the assessing faculty posts one /marks comment per group per assessed week —
+// on that week's group report, or on the registration issue when the group missed the week.
+for (const g of groups) {
+  for (let w = 1; w < curWeek; w++) {
+    if (rand() > (w >= curWeek - 1 ? 0.55 : 0.93)) continue; // recent weeks not fully assessed yet
+    const weekly = issues.find((i) => i.labels[0].name === 'weekly-report' && i.title === `[Weekly] ${g.id} · Week ${w}`);
+    const lines = g.members.map((m, k) => {
+      const did = issues.some((i) => i._member === m && i.title.startsWith(`[Individual] ${g.id} · Week ${w} `));
+      const v = Math.max(0, Math.min(10, Math.round((did ? g.skill[k] + rand() * 1.5 : 2 + rand() * 3) * 2) / 2));
+      return `${m.roll}: ${v}`;
+    });
+    const when = startMs + (7 * w + 2 + Math.floor(rand() * 3)) * DAY;
+    if (weekly) mkComment(weekly, g.fac, `/marks\n${lines.join('\n')}`, when);
+    else mkComment(g.reg, g.fac, `/marks week ${w}\n${lines.join('\n')}`, when);
+  }
+}
+// A couple of deliberate mistakes so the "Marking problems" list has something to show.
+mkComment(groups[1].reg, groups[6].fac, `/marks week 2\n${groups[1].members[0].roll}: 9`, startMs + 17 * DAY);
+mkComment(groups[9].reg, groups[9].fac, `/marks week 3\n${groups[9].members[0].roll}: 8\n22CE999: 7`, startMs + 25 * DAY);
 
 // Pass 1: build to learn verify hashes; then fabricate bot verification comments; pass 2: final.
 const repo = process.env.GITHUB_REPOSITORY || 'sample/capstone-progress';
@@ -169,6 +210,7 @@ for (const r of first.reports) {
 }
 const ds = core.buildDataset({ issues, comments, config, repo, now, sample: true });
 for (const r of ds.reports) delete r.verifyHash;
+delete ds._reactions;
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 fs.writeFileSync(out, JSON.stringify(ds));
-console.log(`Sample data: ${ds.groups.length} groups, ${ds.reports.length} reports, current week ${ds.currentWeek} -> ${out}`);
+console.log(`Sample data: ${ds.groups.length} groups, ${ds.reports.length} reports, ${ds.marks.length} marks (${ds.markIssues.length} problems), current week ${ds.currentWeek} -> ${out}`);

@@ -313,6 +313,32 @@ table.cmds td:first-child { white-space: nowrap; }
 .preview-box pre { margin: 4px 0 0; background: var(--surface-2); border: 1px solid var(--border); padding: 8px 10px; border-radius: 8px; white-space: pre-wrap; min-height: 2.4em; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 
+/* ---------- marks ---------- */
+table.sheet { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .84rem; font-variant-numeric: tabular-nums; }
+table.sheet th, table.sheet td { padding: 6px 6px; border-bottom: 1px solid var(--border); text-align: center; background: var(--surface); white-space: nowrap; }
+table.sheet th { font-size: .72rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+table.sheet th.cur { color: var(--primary); }
+table.sheet .who { text-align: left; position: sticky; left: 0; z-index: 1; min-width: 190px; border-right: 1px solid var(--border); }
+table.sheet .who .muted { font-size: .76rem; }
+table.sheet td.tot, table.sheet th.tot { border-left: 1px solid var(--border); font-weight: 700; }
+table.sheet td.final { font-weight: 800; color: var(--primary); }
+table.sheet td.low { color: var(--critical-text); font-weight: 700; }
+table.sheet td.unmarked { color: var(--muted); }
+table.sheet td.future { color: transparent; }
+table.sheet tr.grp td { background: var(--surface-2); text-align: left; font-weight: 700; font-size: .8rem; color: var(--text-2); }
+table.sheet tbody tr:hover td:not(.grp) { background: var(--surface-2); }
+button.wkbtn { border: 1px dashed transparent; background: none; font: inherit; color: inherit; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+button.wkbtn:hover { border-color: var(--primary); color: var(--primary); }
+.fac-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+.fac-card { display: flex; flex-direction: column; gap: 10px; color: var(--text); text-decoration: none !important; }
+.fac-card:hover { border-color: var(--primary); }
+.fac-card .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; font-size: .78rem; color: var(--muted); }
+.fac-card .stats b { display: block; color: var(--text); font-size: 1.05rem; }
+.placeholder { color: var(--warning-text); }
+.dialog.wide { width: min(720px, 96vw); }
+table.marks-input input { width: 84px; text-align: right; font: inherit; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); }
+table.marks-input td { vertical-align: middle; }
+
 /* ---------- print ---------- */
 @media print {
   .topbar, .footer, .demo-banner, .no-print, .tabs, .report-foot .btn, .filters { display: none !important; }

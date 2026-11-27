@@ -158,13 +158,23 @@ async function main() {
     for (const g of ds.groups) labelChanges += await syncLabels(gh, repo, issueMap.get(g.issue), core.desiredLabels(g, 'group'));
   }
 
+  // Acknowledge faculty /marks comments: 👍 accepted, 😕 has a problem (details on the dashboard).
+  let reacted = 0;
+  if (!dry) {
+    for (const x of ds._reactions) {
+      if (x.has || x.commentId < 0) continue;
+      await gh.request('POST', `/repos/${repo}/issues/comments/${x.commentId}/reactions`, { content: x.content });
+      reacted++;
+    }
+  }
+  delete ds._reactions;
   for (const r of ds.reports) delete r.verifyHash;
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   fs.writeFileSync(out, JSON.stringify(ds, null, 1));
 
   const summary = `Groups: ${ds.groups.length} · Weekly reports: ${ds.reports.filter((r) => r.type === 'weekly').length} · ` +
     `Individual reports: ${ds.reports.filter((r) => r.type === 'individual').length} · Newly verified: ${verified} · ` +
-    `Label changes: ${labelChanges} · API calls: ${gh.calls + (vgh === gh ? 0 : vgh.calls)}${dry ? ' · DRY RUN' : ''}`;
+    `Marks: ${ds.marks.length} (problems: ${ds.markIssues.length}, reactions added: ${reacted}) · Label changes: ${labelChanges} · API calls: ${gh.calls + (vgh === gh ? 0 : vgh.calls)}${dry ? ' · DRY RUN' : ''}`;
   console.log(summary);
   console.log(`Wrote ${out}`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Capstone sync\n\n${summary}\n`);
