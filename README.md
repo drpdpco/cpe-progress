@@ -28,6 +28,22 @@ Faculty         ──comment──────▶  "/remark … /score 8" ─�
 Nothing to host, no database, no passwords: GitHub accounts are the login, issues are the records,
 and the full history (including edits) is kept by GitHub.
 
+## Signing in
+
+The dashboard opens on a login page with three options:
+
+| Login | Who | How | Lands on |
+|---|---|---|---|
+| **Admin** | Project coordinator / HOD (`admins` in `config.json`) | GitHub account (sign-in key) | Overview + admin panel: semester settings, faculty/group allocation, links to edit `config.json`, run the sync, PDFs |
+| **Faculty** | Assessing teachers (`faculty` in `config.json`) | GitHub account (sign-in key) | Their own dashboard: review submissions, remarks, marks |
+| **Group** | Students | Select group number + type GitHub username | **My tasks**: submit the week's individual task and the group report, see review status, remarks and marks |
+
+Students are identified by their GitHub username, which must be listed in their group's registration. The
+submission itself is made on GitHub (the dashboard opens the form with everything pre-filled), so GitHub
+authenticates the student and the bot checks that the account belongs to the group. Students only see their own
+group's pages. Note: like all GitHub Pages sites, the underlying data file is public; the login controls what
+each role sees and does, not who can read the data.
+
 ## For students
 
 1. **Register your group once** — *Issues → New issue → Register project group*: group number, title,
@@ -109,7 +125,7 @@ Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 | `semesterStart`, `semesterEnd` | First day of week 1 and the last day of the semester (`YYYY-MM-DD`). Each week is 7 days; the last week runs until `semesterEnd`. A week's report is due at the end of its last day + `graceDays`. |
 | `totalWeeks`, `graceDays`, `timezone` | Semester length, grace period, timezone used for deadlines. |
 | `faculty` | The assessing faculty: `{ "github": "username", "name": "Prof. Name", "groups": ["G01", "G02", …] }`. Replace the `FACULTY_n_GITHUB` placeholders with real GitHub usernames. |
-| `coordinators` | GitHub usernames that can remark on and mark **any** group (e.g. project coordinator, HOD). |
+| `admins` | GitHub usernames of the admins (project coordinator, HOD): Admin login, can review and mark **any** group. (`coordinators` is accepted as an older name.) |
 | `marksPerWeek`, `finalMarksOutOf` | Weekly marks scale and the scaled final total. |
 | `milestones` | `{ "name", "from", "to" }` — each milestone with its planned weeks (e.g. Testing & bug fixing, weeks 11–13). The weekly report form lists them with their weeks; keep the names in `.github/ISSUE_TEMPLATE/2-weekly-report.yml` in sync. A milestone not completed by the end of its last planned week is shown as overdue. |
 | `reportSignatures` | Signature lines printed at the bottom of PDF reports. |

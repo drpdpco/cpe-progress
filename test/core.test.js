@@ -269,3 +269,8 @@ test('teacher review: /approve and /revise from the assigned teacher only; remar
   assert.ok(core.desiredLabels(by[4], 'report').has('needs-revision'));
   assert.equal('nextPlan' in by[3], false);
 });
+
+test('admins key works like coordinators', () => {
+  assert.deepEqual(core.facultyConfig({ admins: ['HOD'], coordinators: ['Old'] }).coordinators, ['hod', 'old']);
+  assert.equal(core.canAssess({ user: { login: 'hod' }, author_association: 'NONE' }, null, { admins: ['HOD'] }), true);
+});

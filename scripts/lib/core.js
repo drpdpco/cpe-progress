@@ -265,7 +265,7 @@ function findBotComment(comments, botLogin = DEFAULT_BOT) {
 /** Accepts the current shape ({github,name,groups}[] + coordinators) and the legacy string list. */
 function facultyConfig(config) {
   const list = [];
-  const coordinators = (config.coordinators || []).map((s) => String(s).toLowerCase());
+  const coordinators = [...(config.admins || []), ...(config.coordinators || [])].map((s) => String(s).toLowerCase());
   for (const f of config.faculty || []) {
     if (typeof f === 'string') coordinators.push(f.toLowerCase());
     else if (f && f.github) list.push({ github: String(f.github), name: f.name || f.github, groups: (f.groups || []).map(normalizeGroupId) });

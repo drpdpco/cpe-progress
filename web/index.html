@@ -31,15 +31,16 @@
         <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       </button>
       <nav id="nav" aria-label="Main">
-        <a href="#/" data-nav="">Overview</a>
-        <a href="#/groups" data-nav="groups">Groups</a>
-        <a href="#/students" data-nav="students">Students</a>
-        <a href="#/marks" data-nav="marks">Marks</a>
-        <a href="#/faculty" data-nav="faculty">Faculty</a>
-        <a href="#/review" data-nav="review">Review</a>
-        <a href="#/submit" data-nav="submit" class="nav-cta">Submit</a>
-        <a href="#/reports" data-nav="reports">Reports</a>
-        <a href="#/help" data-nav="help">Help</a>
+        <a href="#/" data-nav="" data-roles="admin">Overview</a>
+        <a href="#/me" data-nav="me" data-roles="student" class="nav-cta">My tasks</a>
+        <a href="#/" data-nav="groups" data-roles="student" id="nav-mygroup">My group</a>
+        <a href="#/faculty" data-nav="faculty" data-roles="admin,faculty" id="nav-faculty">Faculty</a>
+        <a href="#/groups" data-nav="groups" data-roles="admin,faculty">Groups</a>
+        <a href="#/students" data-nav="students" data-roles="admin,faculty">Students</a>
+        <a href="#/review" data-nav="review" data-roles="admin,faculty">Review</a>
+        <a href="#/marks" data-nav="marks" data-roles="admin,faculty">Marks</a>
+        <a href="#/reports" data-nav="reports" data-roles="admin,faculty,student">Reports</a>
+        <a href="#/help" data-nav="help" data-roles="*">Help</a>
         <span id="user-box" class="user-box"></span>
         <button class="icon-btn" id="theme-btn" aria-label="Toggle dark mode" title="Toggle dark mode">
           <svg viewBox="0 0 24 24" width="18" height="18"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" fill="currentColor"/></svg>
@@ -95,7 +96,7 @@
 
   <dialog id="signin-dialog" class="dialog">
     <form method="dialog" id="signin-form">
-      <h3>Faculty sign in</h3>
+      <h3 id="signin-title">Faculty sign in</h3>
       <p class="small">Faculty sign in with <strong>their own GitHub account</strong>, which is protected by their GitHub username and password.
         Marks and remarks are saved under that account, so only you can enter marks for the groups assigned to you.</p>
       <div id="signin-live">

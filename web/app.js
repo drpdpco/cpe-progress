@@ -90,19 +90,64 @@
   const canAssessGroup = (g) => !!me() && (isCoordinator() || !!(g && g.faculty && g.faculty.github.toLowerCase() === me().login.toLowerCase()));
   const displayName = (u) => (myFaculty() && myFaculty().name) || u.name || u.login;
 
+  // Students enter with their group number + GitHub username (identification only — GitHub itself
+  // authenticates them when they click Create on the pre-filled form, and the bot checks membership).
+  const STU_KEY = DEMO ? 'cpe-student-demo' : 'cpe-student';
+  const stuStore = {
+    load() { try { return JSON.parse(sessionStorage.getItem(STU_KEY) || localStorage.getItem(STU_KEY) || 'null'); } catch { return null; } },
+    save(v, remember) { stuStore.clear(); (remember ? localStorage : sessionStorage).setItem(STU_KEY, JSON.stringify(v)); },
+    clear() { sessionStorage.removeItem(STU_KEY); localStorage.removeItem(STU_KEY); },
+  };
+  S.studentSession = stuStore.load();
+  function student() {
+    const s = S.studentSession;
+    if (!s || !S.idx) return null;
+    const g = S.idx.groups.get(s.groupId);
+    const m = g && g.members.find((x) => x.github && x.github.toLowerCase() === String(s.github).toLowerCase());
+    return m ? { group: g, member: m, key: memberKey(m) } : null;
+  }
+  /** 'admin' | 'faculty' | 'student' | null */
+  const role = () => (me() ? (isCoordinator() ? 'admin' : 'faculty') : student() ? 'student' : null);
+
+  function signOut() {
+    auth.clear();
+    stuStore.clear();
+    S.user = null;
+    S.studentSession = null;
+    renderUserBox();
+    location.hash = '#/';
+    route();
+    toast('Signed out');
+  }
+
   function renderUserBox() {
     const box = $('#user-box');
     const u = me();
-    box.innerHTML = u
-      ? `<a class="user-chip" href="${myFaculty() ? facultyHref(myFaculty()) : '#/faculty'}" title="Signed in as ${esc(u.login)}${isCoordinator() ? ' (coordinator)' : ''}">${avatar(displayName(u))}${esc(displayName(u))}</a><button class="btn sm ghost" id="signout-btn">Sign out</button>`
-      : '<button class="btn sm" id="signin-btn">Faculty sign in</button>';
+    const st = !u && student();
+    const r = role();
+    $$('#nav [data-roles]').forEach((a) => {
+      const roles = a.dataset.roles.split(',');
+      a.hidden = !(roles.includes('*') || (r && roles.includes(r)));
+    });
+    const fl = $('#nav-faculty');
+    if (fl) fl.textContent = r === 'faculty' ? 'My dashboard' : 'Faculty';
+    const mg = $('#nav-mygroup');
+    if (mg && st) mg.href = groupHref(st.group.id);
+    if (u) {
+      box.innerHTML = `<a class="user-chip" href="${myFaculty() && !isCoordinator() ? facultyHref(myFaculty()) : '#/'}" title="Signed in as ${esc(u.login)}">${avatar(displayName(u))}${esc(displayName(u))}${isCoordinator() ? ' <span class="chip blue">Admin</span>' : ''}</a><button class="btn sm ghost" id="signout-btn">Sign out</button>`;
+    } else if (st) {
+      box.innerHTML = `<a class="user-chip" href="#/me" title="GitHub: ${esc(st.member.github)}">${avatar(st.member.name)}${esc(st.member.name)} · ${esc(st.group.id)}</a><button class="btn sm ghost" id="signout-btn">Sign out</button>`;
+    } else {
+      box.innerHTML = '<a class="btn sm" href="#/">Sign in</a>';
+    }
     const so = $('#signout-btn');
-    if (so) so.onclick = () => { auth.clear(); S.user = null; renderUserBox(); route(); toast('Signed out'); };
-    const si = $('#signin-btn');
-    if (si) si.onclick = () => openSignin();
+    if (so) so.onclick = signOut;
   }
 
-  function openSignin(after) {
+  function openSignin(kind, after) {
+    if (typeof kind === 'function') { after = kind; kind = 'faculty'; }
+    kind = kind === 'admin' ? 'admin' : 'faculty';
+    $('#signin-title').textContent = kind === 'admin' ? 'Admin sign in' : 'Faculty sign in';
     const dlg = $('#signin-dialog');
     const err = $('#signin-error');
     err.hidden = true;
@@ -112,8 +157,9 @@
     $('#signin-token-link').href = `https://github.com/settings/tokens/new?scopes=public_repo&description=${encodeURIComponent(`${S.ds.config.courseName} tracker sign-in${until ? ' until ' + until : ''}`)}`;
     $('#signin-token').value = '';
     if (DEMO) {
-      $('#signin-demo-user').innerHTML = [...S.idx.faculty.map((f) => `<option value="${esc(f.github)}">${esc(f.name)} (faculty)</option>`),
-        ...S.idx.coordinators.map((c) => `<option value="${esc(c)}">${esc(c)} (coordinator)</option>`)].join('');
+      $('#signin-demo-user').innerHTML = kind === 'admin'
+        ? S.idx.coordinators.map((c) => `<option value="${esc(c)}">${esc(c)} (admin)</option>`).join('')
+        : S.idx.faculty.map((f) => `<option value="${esc(f.github)}">${esc(f.name)} (faculty)</option>`).join('');
     }
     $('#signin-cancel').onclick = () => dlg.close();
     $('#signin-form').onsubmit = async (e) => {
@@ -139,12 +185,15 @@
           user = { login: gh.login, name: gh.name || null, token };
         }
         if (!roleFor(user.login)) throw new Error('Not a faculty account.');
+        if (kind === 'admin' && roleFor(user.login) !== 'coordinator') throw new Error(`The GitHub account "${user.login}" is not an admin. Use Faculty sign in instead.`);
+        stuStore.clear();
+        S.studentSession = null;
         auth.save(user, $('#signin-remember').checked);
         S.user = user;
         dlg.close();
         renderUserBox();
         toast(`Signed in as ${displayName(user)}`);
-        if (typeof after === 'function') after(); else if (myFaculty() && /^#?\/?(faculty)?$/.test(location.hash.replace(/^#\/?/, ''))) location.hash = facultyHref(myFaculty()); else route();
+        if (typeof after === 'function') { route(); after(); } else { const dest = isCoordinator() ? '#/' : myFaculty() ? facultyHref(myFaculty()) : '#/'; if (location.hash === dest) route(); else location.hash = dest; }
       } catch (ex) {
         err.textContent = ex.message;
         err.hidden = false;
@@ -265,7 +314,7 @@
       marks.get(m.student).set(m.week, m);
     }
     const faculty = [];
-    const coordinators = (ds.config.coordinators || []).map((x) => String(x).toLowerCase());
+    const coordinators = [...(ds.config.admins || []), ...(ds.config.coordinators || [])].map((x) => String(x).toLowerCase());
     for (const f of ds.config.faculty || []) {
       if (typeof f === 'string') coordinators.push(f.toLowerCase());
       else if (f && f.github) faculty.push({ key: f.github.toLowerCase(), github: f.github, name: f.name || f.github, groups: f.groups || [], placeholder: !/^[A-Za-z0-9-]+$/.test(f.github) });
@@ -599,6 +648,7 @@
       <div class="kpi"><div class="label">Teacher reviewed</div><div class="value">${pct(reviewed, canon.length)}%</div><div class="sub"><a href="#/review">${canon.length - reviewed} awaiting review</a></div></div>
     </section>`;
 
+    if (role() === 'admin') html += adminPanel();
     html += facultyTable();
     html += `<section class="card"><div class="card-head"><h2>Weekly group reports</h2>
       <div class="legend"><span><i class="sw s-ontime"></i>On time</span><span><i class="sw s-late"></i>Late</span></div></div>
@@ -955,6 +1005,8 @@
       </div>
       <div class="grid cols-2 section">
         <section class="card"><h2>For students</h2><ul>
+          <li><strong>Sign in:</strong> on the first page choose <strong>Group</strong>, select your group number and type your GitHub username. You land on <strong>My tasks</strong>.</li>
+          <li>On <em>My tasks</em> fill in this week's task (you can load your commits from the group repository) and click <strong>Submit on GitHub</strong>. GitHub opens with everything filled in — check you are signed in to GitHub as yourself and click <em>Create</em>.</li>
           <li>Create a GitHub account and make sure your username is listed in your group's registration.</li>
           <li>Commit your project work regularly to your group repository. Keep it <strong>public</strong>, or ask the coordinator to add read access, so commits can be verified.</li>
           <li>Every week (weeks 1–${esc(c.totalWeeks)}), <strong>any member</strong> submits the <strong>weekly group report</strong>, and <strong>every student</strong> submits their own <strong>individual task</strong> from their own GitHub account.</li>
@@ -1197,6 +1249,8 @@
 
   function viewReports() {
     const pr = S.ds.pdfReports;
+    const stOnly = role() === 'student' ? student() : null;
+    const inScope = (g) => !stOnly || g.id === stOnly.group.id;
     const c = cfg();
     const finalDue = fmtDate(dueDate(c.totalWeeks));
     const status = !pr
@@ -1214,19 +1268,266 @@
       <p>Complete progress reports of every group and student in the department format — weekly activities, milestones, Git commit IDs, faculty remarks, marks and signature blocks.</p></div>
       ${me() && isCoordinator() && !DEMO ? `<div class="actions"><a class="btn" href="${esc(S.ds.repoUrl)}/actions/workflows/sync-and-deploy.yml" target="_blank" rel="noopener" title="Open the workflow and click 'Run workflow'">⟳ Regenerate PDFs now ↗</a></div>` : ''}</div>
       ${status}
-      <section class="card section"><div class="card-head"><h2>Combined reports</h2></div><div class="table-wrap"><table class="data"><tbody>
+      <section class="card section" ${stOnly ? 'hidden' : ''}><div class="card-head"><h2>Combined reports</h2></div><div class="table-wrap"><table class="data"><tbody>
         ${combined.map(([t, f, p]) => `<tr><td><strong>${t}</strong></td><td>${pdfLink(f)}</td><td><a href="${p}" target="_blank" rel="noopener">🖨 Print view</a></td></tr>`).join('')}
       </tbody></table></div></section>
       <section class="card"><div class="card-head"><h2>Group reports</h2><span class="muted small">Each includes the weekly group report, every member's individual progress, the marks table and milestones.</span></div>
         <div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Project</th><th>Faculty</th><th>PDF</th><th>Print</th></tr></thead><tbody>
-        ${groupsByFaculty().map((g) => `<tr><td><a class="gid" href="${groupHref(g.id)}">${esc(g.id)}</a></td><td>${esc(g.title)}</td><td>${esc(groupFacultyName(g))}</td>
+        ${groupsByFaculty().filter(inScope).map((g) => `<tr><td><a class="gid" href="${groupHref(g.id)}">${esc(g.id)}</a></td><td>${esc(g.title)}</td><td>${esc(groupFacultyName(g))}</td>
           <td>${pdfLink(pdfFor((f) => f.kind === 'group' && f.group === g.id))}</td><td><a href="${printHref('group=' + encodeURIComponent(g.id))}" target="_blank" rel="noopener">🖨 Print view</a></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No groups registered yet.</td></tr>'}
         </tbody></table></div></section>
       <section class="card"><div class="card-head"><h2>Student reports</h2></div>
         <div class="table-wrap"><table class="data"><thead><tr><th>Roll no.</th><th>Student</th><th>Group</th><th>PDF</th><th>Print</th></tr></thead><tbody>
-        ${groupsByFaculty().flatMap((g) => g.members.map((m) => `<tr><td>${esc(m.roll || '—')}</td><td>${esc(m.name)}</td><td><span class="gid">${esc(g.id)}</span></td>
+        ${groupsByFaculty().filter(inScope).flatMap((g) => g.members.map((m) => `<tr><td>${esc(m.roll || '—')}</td><td>${esc(m.name)}</td><td><span class="gid">${esc(g.id)}</span></td>
           <td>${pdfLink(pdfFor((f) => f.kind === 'student' && f.student === memberKey(m)))}</td><td><a href="${printHref('student=' + encodeURIComponent(memberKey(m)))}" target="_blank" rel="noopener">🖨 Print view</a></td></tr>`)).join('') || '<tr><td colspan="5" class="muted">No students yet.</td></tr>'}
         </tbody></table></div></section>`;
+  }
+
+  // -------------------------------------------------------------- login --
+  function viewLogin() {
+    const c = cfg();
+    const groups = S.ds.groups;
+    return `<section class="login-hero"><div class="eyebrow">${esc(c.institute)}</div>
+        <h1>${esc(c.courseName)} Progress Tracker</h1>
+        <p>Semester ${esc(c.semester)} · Academic Year ${esc(c.academicYear)} · ${fmtDate(c.semesterStart)} – ${fmtDate(c.semesterEnd || weekRange(c.totalWeeks).end)}</p></section>
+      <div class="login-grid">
+        <section class="card login-card"><div class="login-ico" aria-hidden="true">🛡️</div><h2>Admin</h2>
+          <p class="muted">Project coordinator / Head of Department — faculty and group allocation, all reports, marksheets and PDFs.</p>
+          <button class="btn primary" data-signin="admin">Admin sign in</button>
+          <p class="small muted">Sign in with your GitHub account.</p></section>
+        <section class="card login-card"><div class="login-ico" aria-hidden="true">👩‍🏫</div><h2>Faculty</h2>
+          <p class="muted">Review the weekly submissions of your assigned groups — approve, request revision, add remarks and marks.</p>
+          <button class="btn primary" data-signin="faculty">Faculty sign in</button>
+          <p class="small muted">Sign in with your GitHub account.</p></section>
+        <section class="card login-card group"><div class="login-ico" aria-hidden="true">🧑‍🤝‍🧑</div><h2>Group</h2>
+          <p class="muted">Students: submit this week's task with your GitHub username.</p>
+          <form id="group-login" class="login-form" autocomplete="on">
+            <label for="gl-group">Group number</label>
+            <select id="gl-group" required><option value="">— Select your group —</option>${groups.map((g) => `<option value="${esc(g.id)}">${esc(g.id)} — ${esc(g.title.length > 42 ? g.title.slice(0, 41) + '…' : g.title)}</option>`).join('')}</select>
+            <label for="gl-user">Your GitHub username</label>
+            <input id="gl-user" required autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="${DEMO ? 'e.g. aarav-patel-1' : 'e.g. aaravpatel'}">
+            <label class="check"><input type="checkbox" id="gl-remember"> Remember me on this device</label>
+            <p class="small" id="gl-error" style="color:var(--critical-text)" hidden></p>
+            <button class="btn primary" type="submit">Enter</button>
+          </form>
+          ${groups.length ? '' : '<p class="callout warn small">No groups are registered yet. One member of each group registers it first.</p>'}
+          <p class="small muted">New group? <a href="${esc(newIssueUrl('1-group-registration.yml'))}" target="_blank" rel="noopener">Register your group on GitHub ↗</a></p></section>
+      </div>
+      <p class="muted small" style="text-align:center;margin-top:20px"><a href="#/help">How it works</a>${DEMO ? '' : ' · <a href="?demo#/">Try the demo with sample data</a>'}</p>`;
+  }
+
+  function wireLogin() {
+    const form = $('#group-login');
+    if (!form) return;
+    if (DEMO) $('#gl-group').addEventListener('change', (e) => {
+      const g = S.idx.groups.get(e.target.value);
+      if (g && g.members[0]) $('#gl-user').placeholder = `e.g. ${g.members[0].github}`;
+    });
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const err = $('#gl-error');
+      err.hidden = true;
+      const g = S.idx.groups.get($('#gl-group').value);
+      const raw = $('#gl-user').value.trim().replace(/^@/, '').replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\/.*$/, '');
+      const fail = (html) => { err.innerHTML = html; err.hidden = false; };
+      if (!g) return fail('Please select your group.');
+      if (!/^[A-Za-z0-9-]{1,39}$/.test(raw)) return fail('Enter your GitHub username (letters, numbers and hyphens).');
+      const m = g.members.find((x) => x.github && x.github.toLowerCase() === raw.toLowerCase());
+      if (!m) {
+        return fail(`<strong>${esc(raw)}</strong> is not listed as a member of ${esc(g.id)}. Check the spelling, or ask your group to add your GitHub username by editing the ${safeUrl(g.url) ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">group registration</a>` : 'group registration'}.`);
+      }
+      auth.clear();
+      S.user = null;
+      S.studentSession = { groupId: g.id, github: m.github };
+      stuStore.save(S.studentSession, $('#gl-remember').checked);
+      renderUserBox();
+      toast(`Welcome, ${m.name.split(' ')[0]}!`);
+      location.hash = '#/me';
+    };
+  }
+
+  // ---------------------------------------------------------- my tasks --
+  const myWeekDefault = () => Math.max(1, Math.min(S.ds.currentWeek || 1, cfg().totalWeeks));
+
+  function viewMe() {
+    const st = student();
+    const { group: g, member: m } = st;
+    const c = cfg();
+    const mine = studentWeekly(m.github);
+    const pd = pastDueWeeks();
+    const t = marksTotal(st.key);
+    const reviewed = [...mine.values()];
+    const approved = reviewed.filter((r) => r.review && r.review.status === 'approved').length;
+    const revise = reviewed.filter((r) => r.review && r.review.status === 'revise').sort((a, b) => a.week - b.week);
+    const missing = pd.filter((w) => !mine.get(w));
+    const cw = myWeekDefault();
+    const lastWeek = Math.max(cw, ...[...mine.keys()]);
+    const weekOpts = weeks().filter((w) => w <= Math.max(cw, 1)).reverse();
+    return `<div class="page-head"><div><div class="eyebrow">My tasks</div><h1>Welcome, ${esc(m.name)}</h1>
+        <p><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> ${esc(g.title)}</a> · Roll no. ${esc(m.roll || '—')} · GitHub <strong>${esc(m.github)}</strong> · Teacher: ${esc(groupFacultyName(g))}</p></div>
+        <div class="actions">${reportButtons({ pdf: pdfFor((f) => f.kind === 'student' && f.student === st.key), print: printHref('student=' + encodeURIComponent(st.key)), label: 'my report' })}</div></div>
+      <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+        <div class="kpi"><div class="label">${S.ds.currentWeek ? 'Current week' : 'Semester starts'}</div><div class="value">${S.ds.currentWeek ? `Week ${S.ds.currentWeek}` : fmtDate(c.semesterStart)}</div><div class="sub">${S.ds.currentWeek ? `due ${fmtDate(dueDate(S.ds.currentWeek))}` : `${c.totalWeeks} weeks`}</div></div>
+        <div class="kpi"><div class="label">My submissions</div><div class="value">${mine.size}</div><div class="sub">${missing.length ? `<span style="color:var(--critical-text)">${missing.length} missing</span>` : 'none missing'}</div></div>
+        <div class="kpi"><div class="label">Approved</div><div class="value">${approved}</div><div class="sub">${revise.length ? `<span style="color:var(--critical-text)">${revise.length} need revision</span>` : 'no revisions pending'}</div></div>
+        <div class="kpi"><div class="label">My marks</div><div class="value">${fmtNum(t.final)}<span class="muted" style="font-size:1rem;font-weight:500"> / ${finalOutOf()}</span></div><div class="sub">${fmtNum(t.sum)}/${maxTotal()} · ${t.count} weeks marked</div></div>
+      </section>
+      ${revise.length ? `<div class="callout warn" style="margin-bottom:16px"><strong>Your teacher asked for a revision:</strong>${revise.map((r) => `<div style="margin-top:6px">Week ${esc(r.week)} — ${esc((r.remarks.slice(-1)[0] || {}).text || 'see remarks')} ${safeUrl(r.url) ? `· <a href="${esc(r.url)}" target="_blank" rel="noopener">Edit on GitHub ↗</a>` : ''}</div>`).join('')}<div class="small muted" style="margin-top:6px">Open the issue, click <em>⋯ → Edit</em>, update it and save. Your teacher reviews it again.</div></div>` : ''}
+      <section class="card"><div class="card-head"><h2>Submit weekly task</h2>
+        <div class="week-pick"><label for="me-week" class="small muted"><strong>Week</strong></label><select id="me-week">${weekOpts.map((w) => `<option value="${w}" ${w === cw ? 'selected' : ''}>Week ${w} · ${fmtDate(weekRange(w).start)} – ${fmtDate(weekRange(w).end)}${mine.get(w) ? ' ✓' : ''}</option>`).join('')}</select></div></div>
+        <div id="task-area"></div></section>
+      <section class="card"><div class="card-head"><h2>Group weekly report</h2><span class="muted small">Any one member submits it each week</span></div><div id="group-area"></div></section>
+      <section class="card"><div class="card-head"><h2>My group this week</h2></div><div id="team-area"></div></section>
+      <section class="card"><div class="card-head"><h2>My submissions</h2>${legend()}</div>
+        ${weekStrip(mine, m.name)}
+        <div class="table-wrap" style="margin-top:12px"><table class="data"><thead><tr><th>Week</th><th>Submitted</th><th>Review</th><th>Teacher remarks</th><th class="num">Marks</th></tr></thead><tbody>
+        ${weeks().filter((w) => w <= lastWeek).reverse().map((w) => {
+          const r = mine.get(w);
+          const mk = studentMarks(st.key).get(w);
+          return `<tr ${r ? `class="clickable" data-href="${reportHref(r)}"` : ''}><td>Week ${w}</td>
+            <td>${r ? `${fmtDate(r.createdAt)}${r.late ? ' <span class="chip warn">Late</span>' : ''}` : (Date.now() > dueMs(w) ? '<span class="chip bad">Not submitted</span>' : '<span class="muted">Due ' + fmtDate(dueDate(w)) + '</span>')}</td>
+            <td>${r ? reviewChip(r) : '—'}</td><td class="small">${r && r.remarks.length ? esc(r.remarks.slice(-1)[0].text || '') : '—'}</td>
+            <td class="num">${mk ? `<strong>${fmtNum(mk.value)}</strong>/${maxWeek()}` : '—'}</td></tr>`;
+        }).join('')}</tbody></table></div></section>`;
+  }
+
+  function submissionStatus(r, label) {
+    const g = S.idx.groups.get(r.groupId);
+    return `<div class="status-box"><div class="chips">${reviewChip(r)}${r.late ? '<span class="chip warn">Submitted late</span>' : '<span class="chip ok">On time</span>'}${verChip(r)}</div>
+      <div class="small">${esc(label)} submitted on <strong>${fmtDateTime(r.createdAt)}</strong> by <strong>${esc(r.author)}</strong>.</div>
+      ${r.remarks.length ? remarksHtml(r.remarks) : '<p class="muted small" style="margin:0">No teacher remarks yet.</p>'}
+      <div class="actions"><a class="btn sm" href="${reportHref(r)}">View</a>${safeUrl(r.url) ? `<a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">Open / edit on GitHub ↗</a>` : ''}</div>
+      ${r.review && r.review.status === 'revise' ? '<p class="small" style="margin:0;color:var(--critical-text)">Revision requested — open it on GitHub, click <em>⋯ → Edit</em>, update and save.</p>' : ''}
+      ${g && r.type === 'weekly' ? '<p class="small muted" style="margin:0">Only the member who submitted the group report can edit it on GitHub.</p>' : ''}</div>`;
+  }
+
+  function commitPicker(prefix, g, w, author) {
+    const ok = g.repo && g.repo.fullName;
+    return `<div class="actions" style="margin-top:6px"><button type="button" class="btn sm" id="${prefix}-load" ${ok ? '' : 'disabled'}>⟳ Load ${author ? 'my' : 'group'} commits for week ${w}</button>
+      <span class="small muted">${ok ? `from ${esc(g.repo.fullName)}` : 'No valid repository in the group registration'}</span></div><div id="${prefix}-list"></div>`;
+  }
+
+  async function loadCommits(prefix, g, w, author) {
+    const list = $(`#${prefix}-list`);
+    const r = weekRange(w);
+    const until = new Date(Date.parse(`${r.end}T23:59:59Z`) + (cfg().graceDays || 0) * DAY).toISOString();
+    list.innerHTML = '<p class="small muted">Loading commits…</p>';
+    try {
+      const url = `https://api.github.com/repos/${g.repo.fullName}/commits?since=${r.start}T00:00:00Z&until=${until}&per_page=50${author ? `&author=${encodeURIComponent(author)}` : ''}`;
+      const res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } });
+      if (res.status === 404) throw new Error('Repository not found or private — type your commit IDs instead.');
+      if (res.status === 403 || res.status === 429) throw new Error('GitHub limit reached for now — type your commit IDs instead.');
+      if (!res.ok) throw new Error(`GitHub returned ${res.status} — type your commit IDs instead.`);
+      const commits = await res.json();
+      if (!commits.length) { list.innerHTML = `<p class="small muted">No commits ${author ? 'linked to your GitHub account ' : ''}found in week ${w}. ${author ? 'Commits made with an email that is not on your GitHub account are not matched — type the IDs instead.' : ''}</p>`; return; }
+      list.innerHTML = `<div class="commit-pick">${commits.map((cm) => `<label><input type="checkbox" value="${esc(cm.sha.slice(0, 7))}"><code>${esc(cm.sha.slice(0, 7))}</code><span>${esc(String(cm.commit.message).split('\n')[0].slice(0, 80))}</span><span class="muted small">${fmtDate(cm.commit.author && cm.commit.author.date)}</span></label>`).join('')}</div>`;
+      const ta = $(`#${prefix}-commits`);
+      $$('input[type=checkbox]', list).forEach((cb) => cb.addEventListener('change', () => {
+        const ids = new Set(ta.value.split(/[\s,]+/).filter(Boolean));
+        if (cb.checked) ids.add(cb.value); else ids.delete(cb.value);
+        ta.value = [...ids].join('\n');
+      }));
+    } catch (e) {
+      list.innerHTML = `<p class="small" style="color:var(--critical-text)">${esc(e.message)}</p>`;
+    }
+  }
+
+  function openPrefilled(url, what) {
+    if (url.length > 7500) { toast('The text is too long for one link — shorten it a little.'); return false; }
+    window.open(url, '_blank', 'noopener');
+    toast(`GitHub opened in a new tab — check you are signed in there, then click Create to submit your ${what}.`);
+    watchForUpdate();
+    return true;
+  }
+
+  function wireMe() {
+    const st = student();
+    if (!st) return;
+    const { group: g, member: m } = st;
+    const wSel = $('#me-week');
+    const render = () => {
+      const w = Number(wSel.value);
+      const mine = studentWeekly(m.github).get(w);
+      $('#task-area').innerHTML = mine ? submissionStatus(mine, `Your week ${w} task was`) : `<form id="tf" class="task-form">
+          <div class="form-row" style="margin:0">
+            <div class="field"><label for="tf-date">Report date</label><input type="date" id="tf-date" value="${today()}"></div>
+            <div class="field"><label for="tf-module">Module / contribution area</label><input id="tf-module" placeholder="Front-end, Back-end, ML model, Testing…"></div>
+            <div class="field"><label for="tf-hours">Hours spent</label><input id="tf-hours" type="number" min="0" step="0.5" placeholder="8"></div>
+          </div>
+          <div class="field"><label for="tf-tasks">Tasks completed this week *</label><textarea id="tf-tasks" rows="4" required placeholder="- Built the attendance report screen&#10;- Wrote unit tests for the API"></textarea></div>
+          <div class="field"><label for="tf-commits">Git commit IDs *</label><textarea id="tf-commits" rows="3" required placeholder="a1b2c3d (one per line)"></textarea>${commitPicker('tf', g, w, m.github)}</div>
+          <div class="actions"><button class="btn primary" type="submit">Submit on GitHub ↗</button></div>
+          <p class="small muted" style="margin:0">GitHub opens with everything filled in. Make sure you are signed in to GitHub as <strong>${esc(m.github)}</strong>, then click <em>Create</em>. Your submission appears here within a few minutes and your teacher is notified.</p>
+        </form>`;
+      const gr = groupWeekly(g.id).get(w);
+      $('#group-area').innerHTML = gr ? submissionStatus(gr, `The week ${w} group report was`) : `<form id="gf" class="task-form">
+          <div class="field"><label for="gf-acts">Activities completed by the group *</label><textarea id="gf-acts" rows="4" required placeholder="- Designed the database schema&#10;- Integrated login with the API"></textarea></div>
+          <div class="form-row" style="margin:0">
+            <div class="field"><label for="gf-ms">Milestone achieved</label><select id="gf-ms"><option value="">No new milestone this week</option>${milestones().map((ms) => `<option>${esc(ms.name)}${ms.from ? ` (weeks ${ms.from}–${ms.to})` : ''}</option>`).join('')}</select></div>
+            <div class="field"><label for="gf-details">Milestone details / evidence</label><input id="gf-details" placeholder="Link to SRS document, demo video…"></div>
+          </div>
+          <div class="field"><label for="gf-commits">Git commit IDs (group repository) *</label><textarea id="gf-commits" rows="3" required placeholder="a1b2c3d (one per line)"></textarea>${commitPicker('gf', g, w, null)}</div>
+          <div class="actions"><button class="btn primary" type="submit">Submit group report on GitHub ↗</button></div>
+          <p class="small muted" style="margin:0">On GitHub, choose the same <strong>milestone</strong> in the dropdown, tick the declaration and click <em>Create</em>.</p>
+        </form>`;
+      $('#team-area').innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Member</th><th>Week ${w} task</th><th>Review</th></tr></thead><tbody>${g.members.map((x) => {
+        const r = studentWeekly(x.github).get(w);
+        return `<tr><td>${avatar(x.name, 'sm')} ${esc(x.name)}${x === m ? ' <span class="muted small">(you)</span>' : ''}</td><td>${r ? `<span class="chip ok">Submitted ${fmtDate(r.createdAt)}</span>` : '<span class="chip">Not yet</span>'}</td><td>${r ? reviewChip(r) : '—'}</td></tr>`;
+      }).join('')}</tbody></table></div>`;
+
+      const tf = $('#tf');
+      if (tf) {
+        const lb = $('#tf-load');
+        if (lb) lb.onclick = () => loadCommits('tf', g, w, m.github);
+        tf.onsubmit = (e) => {
+          e.preventDefault();
+          if (!$('#tf-tasks').value.trim()) { $('#tf-tasks').focus(); return; }
+          if (!$('#tf-commits').value.trim()) { $('#tf-commits').focus(); toast('Add at least one Git commit ID.'); return; }
+          openPrefilled(newIssueUrl('3-individual-report.yml', {
+            group: g.id, name: m.name, roll: m.roll, week: w, date: $('#tf-date').value, tasks: $('#tf-tasks').value.trim(),
+            module: $('#tf-module').value.trim(), commits: $('#tf-commits').value.trim(), hours: $('#tf-hours').value,
+          }, `[Individual] ${g.id} · Week ${w} · ${m.name}`), 'task');
+        };
+      }
+      const gf = $('#gf');
+      if (gf) {
+        const lb = $('#gf-load');
+        if (lb) lb.onclick = () => loadCommits('gf', g, w, null);
+        gf.onsubmit = (e) => {
+          e.preventDefault();
+          if (!$('#gf-acts').value.trim()) { $('#gf-acts').focus(); return; }
+          if (!$('#gf-commits').value.trim()) { $('#gf-commits').focus(); toast('Add at least one Git commit ID.'); return; }
+          openPrefilled(newIssueUrl('2-weekly-report.yml', {
+            group: g.id, week: w, date: today(), activities: $('#gf-acts').value.trim(), milestone: $('#gf-ms').value,
+            milestone_details: $('#gf-details').value.trim(), commits: $('#gf-commits').value.trim(),
+          }, `[Weekly] ${g.id} · Week ${w}`), 'group report');
+        };
+      }
+    };
+    wSel.onchange = render;
+    render();
+  }
+
+  function adminPanel() {
+    const c = cfg();
+    const placeholders = S.idx.faculty.filter((f) => f.placeholder);
+    const unassigned = S.ds.groups.filter((g) => !g.faculty);
+    const repo = S.ds.repoUrl;
+    return `<section class="card" style="border-top:4px solid var(--primary)"><div class="card-head"><h2>Admin</h2><span class="muted small">Signed in as ${esc(me().login)}</span></div>
+      <div class="info-grid" style="margin-top:0">
+        <div><span>Semester</span>${fmtDate(c.semesterStart)} – ${fmtDate(c.semesterEnd || weekRange(c.totalWeeks).end)} · ${c.totalWeeks} weeks</div>
+        <div><span>Deadlines</span>end of each week + ${plural(c.graceDays || 0, 'grace day')}</div>
+        <div><span>Marks</span>${maxWeek()} per week · final out of ${finalOutOf()}</div>
+        <div><span>Faculty</span>${S.idx.faculty.length}${placeholders.length ? ` <span class="chip warn">${placeholders.length} without GitHub username</span>` : ''}</div>
+        <div><span>Groups</span>${S.ds.groups.length} registered${unassigned.length ? ` <span class="chip bad">${unassigned.length} not assigned</span>` : ''}</div>
+        <div><span>Admins</span>${S.idx.coordinators.map(esc).join(', ') || '—'}</div>
+      </div>
+      <div class="admin-links" style="margin-top:14px">
+        <a class="btn sm" href="${esc(repo)}/edit/main/config.json" target="_blank" rel="noopener">✎ Edit faculty, groups & semester (config.json) ↗</a>
+        <a class="btn sm" href="${esc(repo)}/actions/workflows/sync-and-deploy.yml" target="_blank" rel="noopener">⟳ Run sync / regenerate PDFs ↗</a>
+        <a class="btn sm" href="${esc(repo)}/issues" target="_blank" rel="noopener">All submissions on GitHub ↗</a>
+        <a class="btn sm" href="#/faculty">Faculty dashboards</a><a class="btn sm" href="#/reports">PDF reports</a>
+      </div></section>`;
   }
 
   function notFound(msg = 'Page not found.') {
@@ -1332,13 +1633,21 @@
     const parts = p.split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
     const q = new URLSearchParams(qs || '');
     const top = parts[0] || '';
-    const navKey = { group: 'groups', student: 'students', report: null }[top];
+    const navKey = { group: 'groups', student: 'students', report: null, '': (role() ? '' : null) }[top];
     const active = navKey === undefined ? top : navKey;
     $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.nav === active));
     $('#nav').classList.remove('open');
     let html;
-    switch (top) {
-      case '': html = viewOverview(); break;
+    const r = role();
+    const st = r === 'student' ? student() : null;
+    const ownIssue = (n) => { const x = S.idx.byIssue.get(Number(n)); return !!x && !!st && x.groupId === st.group.id; };
+    const studentOk = st && (['', 'me', 'help', 'reports', 'submit'].includes(top) || (top === 'group' && parts[1] === st.group.id)
+      || (top === 'report' && ownIssue(parts[1])) || (top === 'student' && st.group.members.some((x) => memberKey(x) === String(parts[1] || '').toLowerCase())));
+    if (!r && top !== 'help') html = viewLogin();
+    else if (r === 'student' && !studentOk) html = '<div class="card gate"><h2>Not available</h2><p class="muted">Students can see their own group\'s pages only.</p><a class="btn primary" href="#/me">Go to My tasks</a></div>';
+    else switch (top) {
+      case '': html = r === 'student' ? (location.replace('#/me'), '') : r === 'faculty' && myFaculty() ? (location.replace(facultyHref(myFaculty())), '') : viewOverview(); break;
+      case 'me': html = r === 'student' ? viewMe() : notFound(); break;
       case 'groups': html = viewGroups(); break;
       case 'group': html = viewGroup(parts[1]); break;
       case 'students': html = viewStudents(); break;
@@ -1353,14 +1662,17 @@
         html = isCoordinator() || (own && own.key === parts[1].toLowerCase()) ? viewFaculty(parts[1]) : gate('Not your dashboard', 'Faculty can open only their own dashboard. Coordinators can open every dashboard.');
         break;
       }
-      case 'submit': html = viewSubmit(q); break;
+      case 'submit': html = r === 'student' ? (location.replace('#/me'), '') : viewSubmit(q); break;
       case 'help': html = viewHelp(); break;
       case 'reports': html = viewReports(); break;
       default: html = notFound();
     }
     app.innerHTML = html;
+    document.body.classList.toggle('signed-out', !r);
     if (S.lastPath !== p) { window.scrollTo(0, 0); S.lastPath = p; }
     wire(top, parts);
+    wireLogin();
+    if ($('#me-week')) wireMe();
   }
 
   function wire(top, parts) {
@@ -1415,7 +1727,7 @@
     const b = e.target.closest('[data-remark]');
     if (b) { e.preventDefault(); e.stopPropagation(); openRemark(b.dataset.remark); return; }
     const si = e.target.closest('[data-signin]');
-    if (si) { e.preventDefault(); openSignin(); return; }
+    if (si) { e.preventDefault(); openSignin(si.dataset.signin === 'admin' ? 'admin' : 'faculty'); return; }
     const mk = e.target.closest('[data-marks]');
     if (mk) { e.preventDefault(); e.stopPropagation(); openMarks(mk.dataset.marks, mk.dataset.week); }
   }, true);

@@ -10,7 +10,7 @@
   "timezone": "+05:30",
   "marksPerWeek": 10,
   "finalMarksOutOf": 50,
-  "coordinators": ["drpdpco", "profrhrathod"],
+  "admins": ["drpdpco", "profrhrathod"],
   "faculty": [
     { "github": "FACULTY_1_GITHUB", "name": "Faculty 1", "groups": ["G01", "G02", "G03", "G04", "G05"] },
     { "github": "FACULTY_2_GITHUB", "name": "Faculty 2", "groups": ["G06", "G07", "G08", "G09", "G10"] },

@@ -357,6 +357,32 @@ table.sheet td.pending { color: var(--primary); font-style: italic; }
 .decision label:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); color: var(--primary) !important; }
 .decision input { accent-color: var(--primary); }
 
+/* ---------- login & student ---------- */
+.login-hero { text-align: center; padding: 26px 10px 8px; }
+.login-hero h1 { font-size: 2rem; margin-bottom: 6px; }
+.login-hero p { color: var(--text-2); margin: 0; }
+.login-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 22px; align-items: start; }
+@media (max-width: 900px) { .login-grid { grid-template-columns: 1fr; } }
+.login-card { display: flex; flex-direction: column; gap: 10px; padding: 22px; }
+.login-card h2 { margin: 0; font-size: 1.25rem; }
+.login-card p { margin: 0; }
+.login-card .btn { justify-content: center; }
+.login-card.group { border-top: 4px solid var(--primary); }
+.login-ico { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; font-size: 24px; background: var(--primary-soft); }
+.login-form { display: grid; gap: 6px; margin-top: 4px; }
+.login-form label:not(.check), .task-form label:not(.check) { font-size: .8rem; font-weight: 700; color: var(--muted); }
+.login-form input, .login-form select, .task-form input, .task-form select, .task-form textarea { font: inherit; font-size: .92rem; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 9px; padding: 9px 11px; width: 100%; }
+.login-form .btn { margin-top: 6px; }
+.task-form { display: grid; gap: 10px; }
+.task-form .field label { display: block; margin-bottom: 4px; }
+.commit-pick { display: grid; gap: 4px; margin-top: 8px; max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; }
+.commit-pick label { display: flex; gap: 8px; align-items: baseline; font-size: .85rem; color: var(--text) !important; font-weight: 500 !important; }
+.commit-pick code { background: var(--info-soft); padding: 0 5px; border-radius: 5px; }
+.week-pick { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.week-pick select { font: inherit; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); color: var(--text); }
+.status-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--surface-2); display: grid; gap: 8px; }
+.admin-links { display: flex; flex-wrap: wrap; gap: 8px; }
+
 /* ---------- print ---------- */
 @media print {
   .topbar, .footer, .demo-banner, .no-print, .tabs, .report-foot .btn, .filters { display: none !important; }
@@ -366,3 +392,6 @@ table.sheet td.pending { color: var(--primary); font-style: italic; }
   main { padding-top: 0; }
   a { color: inherit; }
 }
+.login-grid > .card { margin-top: 0; }
+.login-form input[type="checkbox"], .task-form input[type="checkbox"] { width: auto; padding: 0; }
+.login-form .check { margin-top: 2px; }

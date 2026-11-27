@@ -28,7 +28,7 @@ const config = {
   ...baseConfig,
   semesterStart: new Date(startMs).toISOString().slice(0, 10),
   semesterEnd: new Date(startMs + (7 * baseConfig.totalWeeks - 1) * DAY).toISOString().slice(0, 10),
-  coordinators: ['hod-demo'],
+  admins: ['hod-demo'],
   faculty: [
     { github: 'kulkarni-demo', name: 'Prof. S. Kulkarni', groups: ['G01', 'G02', 'G03', 'G04'] },
     { github: 'mehta-demo', name: 'Dr. A. Mehta', groups: ['G05', 'G06', 'G07', 'G08'] },
