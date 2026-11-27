@@ -182,17 +182,27 @@ function isExcluded(issue) {
 
 // ------------------------------------------------------------------ dates --
 
-function weekDueDate(config, week) {
-  const start = Date.parse(`${config.semesterStart}T00:00:00Z`);
-  return new Date(start + (7 * week - 1 + (config.graceDays || 0)) * DAY).toISOString().slice(0, 10);
-}
-
+/** Week n runs 7 days from semesterStart; the last week stretches to semesterEnd when that is later. */
 function weekRange(config, week) {
   const start = Date.parse(`${config.semesterStart}T00:00:00Z`);
-  return {
-    start: new Date(start + 7 * (week - 1) * DAY).toISOString().slice(0, 10),
-    end: new Date(start + (7 * week - 1) * DAY).toISOString().slice(0, 10),
-  };
+  let end = start + (7 * week - 1) * DAY;
+  if (week === config.totalWeeks && config.semesterEnd) end = Math.max(end, Date.parse(`${config.semesterEnd}T00:00:00Z`));
+  return { start: new Date(start + 7 * (week - 1) * DAY).toISOString().slice(0, 10), end: new Date(end).toISOString().slice(0, 10) };
+}
+
+function weekDueDate(config, week) {
+  const end = Date.parse(`${weekRange(config, week).end}T00:00:00Z`);
+  return new Date(end + (config.graceDays || 0) * DAY).toISOString().slice(0, 10);
+}
+
+/** True once the last week's due date (incl. grace days) has passed. */
+function semesterComplete(config, now = new Date()) {
+  return now.getTime() > Date.parse(`${weekDueDate(config, config.totalWeeks)}T23:59:59${config.timezone || 'Z'}`);
+}
+
+/** Milestones may be plain names or { name, week } objects. */
+function milestoneList(config) {
+  return (config.milestones || []).map((m) => (typeof m === 'string' ? { name: m, week: null } : { name: m.name, week: m.week || null }));
 }
 
 function isLate(createdAt, dueDate, tz) {
@@ -548,6 +558,7 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
     repoUrl: `https://github.com/${repo}`,
     config,
     currentWeek: currentWeek(config, now),
+    semesterComplete: semesterComplete(config, now),
     groups,
     reports,
     marks,
@@ -631,6 +642,7 @@ module.exports = {
   slug, parseIssueForm, renderFormBody, normalizeGroupId, parseMembers, parseCommits, parseDate, parseRepo,
   parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, weekDueDate, weekRange, isLate,
   currentWeek, encodeData, decodeData, findBotComment, isFaculty, extractRemarks, renderBotComment,
+  semesterComplete, milestoneList,
   facultyConfig, facultyForGroup, canAssess, memberKey, findMember, parseMarksCommand, resolveMarks,
   parseRegistration, parseReport, isMember, buildDataset, desiredLabels, groupComments,
 };

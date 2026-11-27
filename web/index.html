@@ -37,8 +37,10 @@
         <a href="#/marks" data-nav="marks">Marks</a>
         <a href="#/faculty" data-nav="faculty">Faculty</a>
         <a href="#/review" data-nav="review">Review</a>
-        <a href="#/submit" data-nav="submit" class="nav-cta">Submit report</a>
+        <a href="#/submit" data-nav="submit" class="nav-cta">Submit</a>
+        <a href="#/reports" data-nav="reports">Reports</a>
         <a href="#/help" data-nav="help">Help</a>
+        <span id="user-box" class="user-box"></span>
         <button class="icon-btn" id="theme-btn" aria-label="Toggle dark mode" title="Toggle dark mode">
           <svg viewBox="0 0 24 24" width="18" height="18"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" fill="currentColor"/></svg>
         </button>
@@ -75,12 +77,38 @@
         <option>5</option><option>4</option><option>3</option><option>2</option><option>1</option><option>0</option>
       </select>
       <div class="preview-box">
-        <span class="muted small">This will be copied to your clipboard. Paste it as a comment on the GitHub issue:</span>
+        <span class="muted small" id="remark-hint">Saved as a comment on the GitHub issue, under your account:</span>
         <pre id="remark-preview"></pre>
       </div>
       <div class="dialog-actions">
         <button type="button" class="btn" value="cancel" id="remark-cancel">Cancel</button>
-        <button type="submit" class="btn primary" id="remark-go">Copy &amp; open GitHub ↗</button>
+        <button type="submit" class="btn primary" id="remark-go">Post remark</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="signin-dialog" class="dialog">
+    <form method="dialog" id="signin-form">
+      <h3>Faculty sign in</h3>
+      <p class="small">Faculty sign in with <strong>their own GitHub account</strong>, which is protected by their GitHub username and password.
+        Marks and remarks are saved under that account, so only you can enter marks for the groups assigned to you.</p>
+      <div id="signin-live">
+        <ol class="small signin-steps">
+          <li><a class="btn sm" id="signin-token-link" target="_blank" rel="noopener">Create your sign-in key on GitHub ↗</a>
+            <div class="muted">Sign in to GitHub with your username and password if asked. Set <em>Expiration</em> to the end of the semester, keep <code>public_repo</code> ticked, click <em>Generate token</em> and copy the key (it starts with <code>ghp_</code>). This is needed only once per device.</div></li>
+          <li><label for="signin-token">Paste your sign-in key</label>
+            <input id="signin-token" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_…" style="width:100%"></li>
+        </ol>
+        <label class="check"><input type="checkbox" id="signin-remember"> Keep me signed in on this device (don't tick on shared computers)</label>
+      </div>
+      <div id="signin-demo" hidden>
+        <p class="callout warn small">Demo mode: pick a sample faculty member to explore. Nothing is saved.</p>
+        <select id="signin-demo-user" style="width:100%"></select>
+      </div>
+      <p class="small" id="signin-error" style="color:var(--critical-text)" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="signin-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="signin-go">Sign in</button>
       </div>
     </form>
   </dialog>
@@ -97,7 +125,7 @@
       </div>
       <div class="dialog-actions">
         <button type="button" class="btn" id="marks-cancel">Cancel</button>
-        <button type="submit" class="btn primary" id="marks-go">Copy &amp; open GitHub ↗</button>
+        <button type="submit" class="btn primary" id="marks-go">Save marks</button>
       </div>
     </form>
   </dialog>

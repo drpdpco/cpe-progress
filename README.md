@@ -40,6 +40,22 @@ and the full history (including edits) is kept by GitHub.
 
 ## For faculty
 
+### Signing in
+
+Click **Faculty sign in** on the dashboard. Faculty sign in with **their own GitHub account** (protected by
+their GitHub username and password). The first time on each device:
+
+1. Click **Create your sign-in key on GitHub**: sign in to GitHub if asked, set *Expiration* to the end of the
+   semester (31 Mar 2027 or later), keep `public_repo` ticked and click **Generate token**.
+2. Copy the key (starts with `ghp_`) and paste it into the sign-in box. Tick *Keep me signed in* only on your own computer.
+
+The key is stored only in your browser and sent only to GitHub. Delete it any time from
+GitHub → Settings → Developer settings → Personal access tokens. After signing in, faculty land on their own
+dashboard; **✎ Enter marks** and **✎ Add remark** save directly (as GitHub comments under the faculty's account).
+Faculty dashboards, the review queue and the consolidated marksheet are shown only to signed-in faculty.
+
+### Assessing
+
 Each faculty is assigned 4–5 groups in `config.json` and assesses the individual students of those
 groups **every week** (out of `marksPerWeek`, default 10). Over 15 weeks that gives a total out of 150,
 which the dashboard also scales to `finalMarksOutOf` (default 50).
@@ -66,18 +82,34 @@ repository owner. Remarks can be added by any configured faculty or coordinator.
 Other pages: **Marks** (consolidated marksheet for all students, filter by faculty/group, CSV export),
 **Review** (reports awaiting remarks, needing attention, late, and marking problems — filter by faculty, type, week).
 
+## Progress reports (PDF)
+
+Every night (00:00 IST) the workflow renders PDF reports in the department format and publishes them as assets of
+the GitHub release **progress-reports**; the dashboard's **Reports** page links to them:
+
+- one per group: group details, the weekly table (date, activities, milestone, Git commit IDs, faculty remarks with
+  scores, status), the weekly marks of every member, each member's individual progress, milestones with target weeks,
+  and signature blocks (`reportSignatures` in `config.json`);
+- one per student, a consolidated marksheet, and one file with all groups.
+
+Until week 15 closes the reports are marked *Provisional — up to week N*; the first nightly run after the last
+week's due date produces the **final** reports. To regenerate immediately: *Actions → Sync reports & deploy
+dashboard → Run workflow* (keep "Generate PDF progress reports now" ticked). Any report can also be printed from
+the browser via **🖨 Print** (`print.html`).
+
 ## Administration
 
 Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 
 | Key | Meaning |
 |---|---|
-| `semesterStart` | Monday of week 1 (`YYYY-MM-DD`). Week *n* is due at the end of day `start + 7n − 1 + graceDays`. |
+| `semesterStart`, `semesterEnd` | First day of week 1 and the last day of the semester (`YYYY-MM-DD`). Each week is 7 days; the last week runs until `semesterEnd`. A week's report is due at the end of its last day + `graceDays`. |
 | `totalWeeks`, `graceDays`, `timezone` | Semester length, grace period, timezone used for deadlines. |
 | `faculty` | The assessing faculty: `{ "github": "username", "name": "Prof. Name", "groups": ["G01", "G02", …] }`. Replace the `FACULTY_n_GITHUB` placeholders with real GitHub usernames. |
 | `coordinators` | GitHub usernames that can remark on and mark **any** group (e.g. project coordinator, HOD). |
 | `marksPerWeek`, `finalMarksOutOf` | Weekly marks scale and the scaled final total. |
-| `milestones` | Milestone checklist (keep in sync with `.github/ISSUE_TEMPLATE/2-weekly-report.yml`). |
+| `milestones` | `{ "name", "week" }` — milestone and its target week (names must match `.github/ISSUE_TEMPLATE/2-weekly-report.yml`). |
+| `reportSignatures` | Signature lines printed at the bottom of PDF reports. |
 | `institute`, `courseName`, `semester`, `academicYear` | Shown in the header. |
 
 **Private group repositories:** the default Action token can only read public repositories. To verify

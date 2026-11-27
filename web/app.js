@@ -65,6 +65,146 @@
     toast.t = setTimeout(() => { t.hidden = true; }, 3200);
   }
 
+  // ------------------------------------------------------------- auth ----
+  // Faculty sign in with their own GitHub account. The key is only ever sent to api.github.com.
+  const AUTH_KEY = DEMO ? 'cpe-auth-demo' : 'cpe-auth';
+  const auth = {
+    load() { try { return JSON.parse(sessionStorage.getItem(AUTH_KEY) || localStorage.getItem(AUTH_KEY) || 'null'); } catch { return null; } },
+    save(v, remember) { auth.clear(); (remember ? localStorage : sessionStorage).setItem(AUTH_KEY, JSON.stringify(v)); },
+    clear() { sessionStorage.removeItem(AUTH_KEY); localStorage.removeItem(AUTH_KEY); },
+  };
+  S.user = auth.load();
+
+  /** 'coordinator' | 'faculty' | null for a GitHub login. */
+  function roleFor(login) {
+    const l = String(login || '').toLowerCase();
+    if (!l) return null;
+    if (l === String(S.ds.repo).split('/')[0].toLowerCase() || S.idx.coordinators.includes(l)) return 'coordinator';
+    if (S.idx.facultyByKey.has(l)) return 'faculty';
+    return null;
+  }
+  const me = () => (S.user && roleFor(S.user.login) ? S.user : null);
+  const isCoordinator = () => !!me() && roleFor(me().login) === 'coordinator';
+  const myFaculty = () => (me() ? S.idx.facultyByKey.get(me().login.toLowerCase()) || null : null);
+  /** Can the signed-in user give marks to this group? Mirrors the server-side rule in core.canAssess. */
+  const canAssessGroup = (g) => !!me() && (isCoordinator() || !!(g && g.faculty && g.faculty.github.toLowerCase() === me().login.toLowerCase()));
+  const displayName = (u) => (myFaculty() && myFaculty().name) || u.name || u.login;
+
+  function renderUserBox() {
+    const box = $('#user-box');
+    const u = me();
+    box.innerHTML = u
+      ? `<a class="user-chip" href="${myFaculty() ? facultyHref(myFaculty()) : '#/faculty'}" title="Signed in as ${esc(u.login)}${isCoordinator() ? ' (coordinator)' : ''}">${avatar(displayName(u))}${esc(displayName(u))}</a><button class="btn sm ghost" id="signout-btn">Sign out</button>`
+      : '<button class="btn sm" id="signin-btn">Faculty sign in</button>';
+    const so = $('#signout-btn');
+    if (so) so.onclick = () => { auth.clear(); S.user = null; renderUserBox(); route(); toast('Signed out'); };
+    const si = $('#signin-btn');
+    if (si) si.onclick = () => openSignin();
+  }
+
+  function openSignin(after) {
+    const dlg = $('#signin-dialog');
+    const err = $('#signin-error');
+    err.hidden = true;
+    $('#signin-live').hidden = DEMO;
+    $('#signin-demo').hidden = !DEMO;
+    const until = S.ds.config.semesterEnd || '';
+    $('#signin-token-link').href = `https://github.com/settings/tokens/new?scopes=public_repo&description=${encodeURIComponent(`${S.ds.config.courseName} tracker sign-in${until ? ' until ' + until : ''}`)}`;
+    $('#signin-token').value = '';
+    if (DEMO) {
+      $('#signin-demo-user').innerHTML = [...S.idx.faculty.map((f) => `<option value="${esc(f.github)}">${esc(f.name)} (faculty)</option>`),
+        ...S.idx.coordinators.map((c) => `<option value="${esc(c)}">${esc(c)} (coordinator)</option>`)].join('');
+    }
+    $('#signin-cancel').onclick = () => dlg.close();
+    $('#signin-form').onsubmit = async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const go = $('#signin-go');
+      try {
+        go.disabled = true;
+        go.textContent = 'Checking…';
+        let user;
+        if (DEMO) {
+          user = { login: $('#signin-demo-user').value, name: null, token: null, demo: true };
+        } else {
+          const token = $('#signin-token').value.trim();
+          if (!/^(ghp_|github_pat_|gho_)[A-Za-z0-9_]{20,}$/.test(token)) throw new Error('That does not look like a GitHub key. It should start with ghp_.');
+          const res = await fetch('https://api.github.com/user', { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } });
+          if (res.status === 401) throw new Error('GitHub did not accept this key. It may be mistyped, expired or deleted — create a new one.');
+          if (!res.ok) throw new Error(`GitHub returned an error (${res.status}). Try again in a minute.`);
+          const gh = await res.json();
+          const scopes = (res.headers.get('x-oauth-scopes') || '').split(',').map((s) => s.trim());
+          if (!roleFor(gh.login)) throw new Error(`The GitHub account "${gh.login}" is not registered as faculty or coordinator in config.json.`);
+          if (token.startsWith('ghp_') && !scopes.includes('public_repo') && !scopes.includes('repo')) throw new Error('This key is missing the public_repo permission, so it cannot save marks. Create a new key with public_repo ticked.');
+          user = { login: gh.login, name: gh.name || null, token };
+        }
+        if (!roleFor(user.login)) throw new Error('Not a faculty account.');
+        auth.save(user, $('#signin-remember').checked);
+        S.user = user;
+        dlg.close();
+        renderUserBox();
+        toast(`Signed in as ${displayName(user)}`);
+        if (typeof after === 'function') after(); else if (myFaculty() && /^#?\/?(faculty)?$/.test(location.hash.replace(/^#\/?/, ''))) location.hash = facultyHref(myFaculty()); else route();
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+      } finally {
+        go.disabled = false;
+        go.textContent = 'Sign in';
+      }
+    };
+    dlg.showModal();
+    (DEMO ? $('#signin-demo-user') : $('#signin-token')).focus();
+  }
+
+  function gate(title, text) {
+    return `<div class="card gate"><h2>${title}</h2><p class="muted">${text}</p><button class="btn primary" data-signin="1">Faculty sign in</button></div>`;
+  }
+
+  /** Post a comment on an issue as the signed-in faculty member. */
+  async function postComment(issue, body) {
+    const u = me();
+    if (!u) throw new Error('Please sign in first.');
+    if (u.demo) return { demo: true };
+    const res = await fetch(`https://api.github.com/repos/${S.ds.repo}/issues/${issue}/comments`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u.token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body }),
+    });
+    if (res.status === 401) { auth.clear(); S.user = null; renderUserBox(); throw new Error('Your sign-in key has expired or was deleted. Please sign in again.'); }
+    if (res.status === 403 || res.status === 404) throw new Error('GitHub refused the comment. Make sure your key has the public_repo permission.');
+    if (!res.ok) throw new Error(`GitHub returned an error (${res.status}).`);
+    return res.json();
+  }
+
+  /** After saving, poll data.json until the bot has rebuilt the dashboard, then re-render. */
+  function watchForUpdate() {
+    if (DEMO || S.watching) return;
+    S.watching = true;
+    const started = Date.now();
+    const was = S.ds.generatedAt;
+    const tick = async () => {
+      try {
+        const res = await fetch(`data.json?t=${Date.now()}`, { cache: 'no-store' });
+        const ds = await res.json();
+        if (ds.generatedAt !== was && Date.parse(ds.generatedAt) > started - 5000) {
+          S.ds = ds;
+          S.idx = buildIndex(ds);
+          S.pending.clear();
+          S.watching = false;
+          const y = window.scrollY;
+          route();
+          window.scrollTo(0, y);
+          toast('Dashboard updated with your changes ✓');
+          return;
+        }
+      } catch { /* keep polling */ }
+      if (Date.now() - started < 8 * 60e3) setTimeout(tick, 20e3); else S.watching = false;
+    };
+    setTimeout(tick, 30e3);
+  }
+  S.pending = new Map();
+
   // ----------------------------------------------------------- data model --
   const FLAG_TEXT = {
     'unknown-group': ['bad', 'Group not registered'],
@@ -184,6 +324,7 @@
       const map = studentMarks(key);
       const st = S.idx.studentByKey.get(key);
       const cells = weeks().map((w) => {
+        if (S.pending.has(`${key}|${w}`)) return `<td class="pending" data-tip="Saved — waiting for the bot to record it">${fmtNum(S.pending.get(`${key}|${w}`))}⏳</td>`;
         const m = map.get(w);
         if (m) {
           const tip = `${member.name} · Week ${w}\n${fmtNum(m.value)}/${maxWeek()}${m.outOf !== maxWeek() ? ` (entered ${fmtNum(m.raw)}/${m.outOf})` : ''}\nby ${facultyName(m.by)} on ${fmtDate(m.at)}`;
@@ -201,10 +342,16 @@
 
   const cfg = () => S.ds.config;
   const weeks = () => Array.from({ length: cfg().totalWeeks }, (_, i) => i + 1);
-  function dueDate(w) {
+  /** Week w runs 7 days from semesterStart; the last week stretches to semesterEnd. */
+  function weekRange(w) {
     const s = Date.parse(`${cfg().semesterStart}T00:00:00Z`);
-    return new Date(s + (7 * w - 1 + (cfg().graceDays || 0)) * DAY).toISOString().slice(0, 10);
+    let end = s + (7 * w - 1) * DAY;
+    if (w === cfg().totalWeeks && cfg().semesterEnd) end = Math.max(end, Date.parse(`${cfg().semesterEnd}T00:00:00Z`));
+    return { start: new Date(s + 7 * (w - 1) * DAY).toISOString().slice(0, 10), end: new Date(end).toISOString().slice(0, 10) };
   }
+  const dueDate = (w) => new Date(Date.parse(`${weekRange(w).end}T00:00:00Z`) + (cfg().graceDays || 0) * DAY).toISOString().slice(0, 10);
+  const milestones = () => (cfg().milestones || []).map((m) => (typeof m === 'string' ? { name: m, week: null } : m));
+  const milestoneNames = () => milestones().map((m) => m.name);
   const dueMs = (w) => Date.parse(`${dueDate(w)}T23:59:59${cfg().timezone || 'Z'}`);
   const pastDueWeeks = () => weeks().filter((w) => Date.now() > dueMs(w));
   function weekStatus(report, w) {
@@ -330,7 +477,7 @@
       <div class="report-foot">
         <span>Issue #${esc(r.issue)}${r.duplicate ? ` · superseded by <a href="#/report/${esc(r.supersededBy)}">#${esc(r.supersededBy)}</a>` : ''}${r.dueDate ? ` · due ${fmtDate(r.dueDate)}` : ''}${r.verifiedAt ? ` · checked ${rel(r.verifiedAt)}` : ''}</span>
         <span class="actions">
-          ${issueUrl ? `<button class="btn sm" data-remark="${esc(r.issue)}">✎ Add remark</button><a class="btn sm" href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a>` : '<span class="muted">Sample report (not on GitHub)</span>'}
+          ${me() ? `<button class="btn sm" data-remark="${esc(r.issue)}">✎ Add remark</button>` : ''}${issueUrl ? `<a class="btn sm" href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a>` : '<span class="muted">Sample report (not on GitHub)</span>'}
         </span>
       </div>
     </article>`;
@@ -397,7 +544,8 @@
     const dueWeeklyDone = ds.groups.reduce((a, g) => a + pd.filter((w) => groupWeekly(g.id).get(w)).length, 0);
     const mp = marksProgress(ds.groups);
     const weekInfo = cw === 0
-      ? `<div class="big">Starts ${fmtDate(c.semesterStart)}</div><div class="muted small">${c.totalWeeks}-week semester</div>`
+      ? `<div class="eyebrow">Semester</div><div class="big">Starts ${fmtDate(c.semesterStart)}</div><div class="muted small">${c.totalWeeks} weeks · ${fmtDate(c.semesterStart)} – ${fmtDate(c.semesterEnd || weekRange(c.totalWeeks).end)}</div>`
+      : ds.semesterComplete ? `<div class="eyebrow">Semester</div><div class="big">Completed</div><div class="muted small">All ${c.totalWeeks} weeks done · <a href="#/reports">final PDF reports</a></div>`
       : `<div class="eyebrow">Current week</div><div class="big">Week ${cw} <span class="muted" style="font-size:1rem;font-weight:500">of ${c.totalWeeks}</span></div>
          <div class="progress"><span style="width:${pct(cw, c.totalWeeks)}%"></span></div>
          <div class="muted small" style="margin-top:6px">Week ${cw} report due ${fmtDate(dueDate(cw))} (incl. ${plural(c.graceDays || 0, 'grace day')})</div>`;
@@ -483,7 +631,7 @@
       late: reports.filter((r) => r.late).length,
       reviewed: reports.filter((r) => r.remarks.length).length,
       latestMilestone: latestMilestone ? latestMilestone.milestone : null,
-      milestonesDone: new Set(reports.map((r) => r.milestone).filter((x) => cfg().milestones.includes(x))).size,
+      milestonesDone: new Set(reports.map((r) => r.milestone).filter((x) => milestoneNames().includes(x))).size,
       last: reports.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] || null,
       individual: memberReports.length,
       score: avgScore([...reports, ...memberReports]),
@@ -540,7 +688,7 @@
     const weekly = all.filter((r) => r.type === 'weekly').sort((a, b) => (b.week - a.week) || (Date.parse(b.createdAt) - Date.parse(a.createdAt)));
     const indiv = all.filter((r) => r.type === 'individual').sort((a, b) => (b.week - a.week) || (Date.parse(b.createdAt) - Date.parse(a.createdAt)));
     const doneMilestones = new Map();
-    for (const r of canonical(weekly)) if (cfg().milestones.includes(r.milestone) && (!doneMilestones.has(r.milestone) || r.week < doneMilestones.get(r.milestone))) doneMilestones.set(r.milestone, r.week);
+    for (const r of canonical(weekly)) if (milestoneNames().includes(r.milestone) && (!doneMilestones.has(r.milestone) || r.week < doneMilestones.get(r.milestone))) doneMilestones.set(r.milestone, r.week);
     const allRemarks = [...g.remarks.map((m) => ({ m, label: 'Group registration' })), ...canonical(all).flatMap((r) => r.remarks.map((m) => ({ m, r, label: `Week ${r.week} · ${r.type === 'weekly' ? 'group report' : r.studentName || r.author}` })))]
       .sort((a, b) => Date.parse(b.m.at) - Date.parse(a.m.at));
     const regUrl = safeUrl(g.url);
@@ -550,7 +698,7 @@
         <div class="chips">${g.domain ? `<span class="chip blue">${esc(g.domain)}</span>` : ''}${g.flags.map((f) => `<span class="chip bad">${({ 'repo-invalid': 'Invalid repository URL', 'no-members': 'No members listed', 'no-faculty': 'No faculty assigned' })[f] || esc(f)}</span>`).join('')}</div></div>
       <div class="actions no-print">
         <a class="btn primary" href="#/submit?group=${encodeURIComponent(g.id)}">Submit report</a>
-        <button class="btn" id="export-group">⬇ CSV</button><button class="btn" onclick="window.print()">🖨 Print</button>
+        <button class="btn" id="export-group">⬇ CSV</button>${reportButtons({ pdf: pdfFor((f) => f.kind === 'group' && f.group === g.id), print: printHref('group=' + encodeURIComponent(g.id)) })}
         ${regUrl ? `<a class="btn" href="${esc(regUrl)}" target="_blank" rel="noopener">Edit registration ↗</a>` : ''}</div></div>
 
       <section class="card">
@@ -567,8 +715,8 @@
 
       <section class="card"><div class="card-head"><h2>Weekly submission timeline</h2>${legend()}</div>${weekStrip(groupWeekly(g.id), g.id)}</section>
 
-      <section class="card"><div class="card-head"><h2>Milestones</h2><span class="muted small">${doneMilestones.size} of ${cfg().milestones.length} achieved</span></div>
-        <div class="stepper">${cfg().milestones.map((m, i) => `<div class="step ${doneMilestones.has(m) ? 'done' : ''}"><b>${doneMilestones.has(m) ? `✓ WEEK ${doneMilestones.get(m)}` : `STEP ${i + 1}`}</b>${esc(m)}</div>`).join('')}</div></section>
+      <section class="card"><div class="card-head"><h2>Milestones</h2><span class="muted small">${doneMilestones.size} of ${milestones().length} achieved</span></div>
+        <div class="stepper">${milestones().map((ms, i) => { const m = ms.name; const late = !doneMilestones.has(m) && ms.week && Date.now() > dueMs(ms.week); return `<div class="step ${doneMilestones.has(m) ? 'done' : ''}" ${late ? 'style="border-color:var(--critical);color:var(--critical-text)"' : ''}><b>${doneMilestones.has(m) ? `✓ WEEK ${doneMilestones.get(m)}` : `STEP ${i + 1}${ms.week ? ` · TARGET W${ms.week}` : ''}${late ? ' · OVERDUE' : ''}`}</b>${esc(m)}</div>`; }).join('')}</div></section>
 
       <section class="card"><div class="card-head"><h2>Members & individual progress</h2><span class="muted small">Click a member to see their reports</span></div>
         <div class="table-wrap"><table class="data"><thead><tr><th>Student</th><th>Roll no.</th><th>GitHub</th><th>Individual reports (W1–W${cfg().totalWeeks})</th><th class="num">Marks (/${finalOutOf()})</th></tr></thead><tbody>
@@ -581,9 +729,9 @@
         }).join('') || '<tr><td colspan="5" class="muted">No members listed in the registration.</td></tr>'}</tbody></table></div></section>
 
       <section class="card"><div class="card-head"><h2>Weekly marks</h2>
-        <div class="actions no-print"><button class="btn sm" data-marks="${esc(g.id)}" data-week="${pastDueWeeks().slice(-1)[0] || 1}">✎ Enter marks</button></div></div>
+        <div class="actions no-print">${canAssessGroup(g) ? `<button class="btn sm" data-marks="${esc(g.id)}" data-week="${pastDueWeeks().slice(-1)[0] || 1}">✎ Enter marks</button>` : (me() ? '' : '<button class="btn sm" data-signin="1">Faculty sign in to enter marks</button>')}</div></div>
         <p class="muted small" style="margin-top:-6px">Marks are entered by ${g.faculty ? esc(g.faculty.name) + ' (or a coordinator)' : 'a coordinator — no faculty is assigned to this group yet'}. Click a week number to enter marks for that week.</p>
-        ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: g })}</section>
+        ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: canAssessGroup(g) ? g : null })}</section>
 
       <div class="section">
         <div class="tabs no-print" role="tablist">
@@ -642,7 +790,7 @@
     return `<div class="page-head"><div><div class="eyebrow"><a href="#/students">Students</a> / ${esc(s.name)}</div>
       <h1 style="display:flex;gap:12px;align-items:center">${avatar(s.github || s.name)} ${esc(s.name)}</h1>
       <p>${s.roll ? `Roll no. ${esc(s.roll)} · ` : ''}${s.github ? `GitHub <strong>${esc(s.github)}</strong> · ` : ''}${g ? `<a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> ${esc(g.title)}</a>` : `Group ${esc(s.groupId)} (not registered)`}</p></div>
-      <div class="actions"><a class="btn primary" href="#/submit?group=${encodeURIComponent(s.groupId)}&member=${encodeURIComponent(s.key)}">Submit individual report</a></div></div>
+      <div class="actions">${member ? reportButtons({ pdf: pdfFor((f) => f.kind === 'student' && f.student === s.key), print: printHref('student=' + encodeURIComponent(s.key)) }) : ''}<a class="btn primary" href="#/submit?group=${encodeURIComponent(s.groupId)}&member=${encodeURIComponent(s.key)}">Submit individual report</a></div></div>
       <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
         <div class="kpi"><div class="label">Individual reports</div><div class="value">${canon.length}</div><div class="sub">${pastDueWeeks().filter((w) => studentWeekly(s.github).get(w)).length} of ${pastDueWeeks().length} due weeks</div></div>
         <div class="kpi"><div class="label">Hours logged</div><div class="value">${hours}</div><div class="sub">self-reported</div></div>
@@ -715,7 +863,7 @@
         <td class="nowrap">${fmtDate(r.createdAt)}<div class="muted small">${rel(r.createdAt)}</div></td>
         <td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
         <td>${r.remarks.length ? `<span class="chip violet">${r.remarks.length}</span>` : '<span class="muted">—</span>'}</td>
-        <td class="nowrap">${safeUrl(r.url) ? `<button class="btn sm" data-remark="${esc(r.issue)}">✎ Add remark</button>` : ''}</td></tr>`).join('')}
+        <td class="nowrap">${me() ? `<button class="btn sm" data-remark="${esc(r.issue)}">✎ Add remark</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div></div>` : `<div class="card empty"><h3>Nothing here 🎉</h3><p>No reports in this list for the selected filters.</p></div>`;
   }
 
@@ -769,8 +917,8 @@
     fillMembers();
     update();
   }
-  const cfgWeekStart = (w) => new Date(Date.parse(`${cfg().semesterStart}T00:00:00Z`) + 7 * (w - 1) * DAY).toISOString().slice(0, 10);
-  const cfgWeekEnd = (w) => new Date(Date.parse(`${cfg().semesterStart}T00:00:00Z`) + (7 * w - 1) * DAY).toISOString().slice(0, 10);
+  const cfgWeekStart = (w) => weekRange(w).start;
+  const cfgWeekEnd = (w) => weekRange(w).end;
 
   function viewHelp() {
     const c = cfg();
@@ -787,12 +935,13 @@
           <li>Create a GitHub account and make sure your username is listed in your group's registration.</li>
           <li>Commit your project work regularly to your group repository. Keep it <strong>public</strong>, or ask the coordinator to add read access, so commits can be verified.</li>
           <li>Every week (weeks 1–${esc(c.totalWeeks)}), one member submits the <strong>weekly group report</strong> and <strong>every member</strong> submits an <strong>individual report</strong> from their own account.</li>
-          <li>Reports are due by the end of each week plus ${plural(c.graceDays || 0, 'grace day')}. Week 1 starts on ${fmtDate(c.semesterStart)}.</li>
+          <li>Reports are due by the end of each week plus ${plural(c.graceDays || 0, 'grace day')}. Week 1 starts on ${fmtDate(c.semesterStart)}${c.semesterEnd ? ` and week ${c.totalWeeks} ends on ${fmtDate(c.semesterEnd)}` : ''}.</li>
           <li>Find commit IDs with <code>git log --oneline</code>, or copy them from the repository's <em>Commits</em> page on GitHub.</li>
           <li>Wrong details? <strong>Edit</strong> your issue; don't create a duplicate. The latest submission for a week replaces earlier ones.</li>
         </ul><a class="btn primary" href="#/submit">Submit a report</a></section>
         <section class="card"><h2>For faculty</h2>
-          <p>Open any report on GitHub (or use <em>✎ Add remark</em> in the <a href="#/review">review queue</a>) and comment:</p>
+          <p><strong>Sign in:</strong> click <em>Faculty sign in</em> (top right). Faculty use their own GitHub account (GitHub username + password); the first time on a device you create a sign-in key on GitHub and paste it. After signing in you land on your dashboard, where <em>✎ Enter marks</em> and <em>✎ Add remark</em> save directly. Only the groups assigned to you can be marked.</p>
+          <p>The dashboard saves your entries as comments on the GitHub issues. You can also type these comments on GitHub yourself:</p>
           <table class="data cmds"><tbody>
             <tr><td><code>/remark Good progress, add test cases.</code></td><td>Records a remark (multi-line allowed).</td></tr>
             <tr><td><code>/score 8</code> or <code>/score 4/5</code></td><td>Optional rating of the report; can be on the line after <code>/remark</code>.</td></tr>
@@ -815,8 +964,10 @@
           <tr><td><span class="chip bad">Submitter not a group member</span></td><td>The GitHub account that opened the issue isn't listed in the group registration.</td></tr>
           <tr><td><span class="chip bad">Group not registered</span></td><td>The group number doesn't match any registration.</td></tr>
         </tbody></table></div></section>
+      <section class="card section"><h2>Progress reports (PDF)</h2>
+        <p>Complete progress reports for every group (weekly group reports, each member's individual progress, marks, milestones and signature blocks), every student, a consolidated marksheet and an all-groups file are generated as PDFs every night. After week ${esc(c.totalWeeks)} closes (${fmtDate(dueDate(c.totalWeeks))}) the nightly run produces the <strong>final</strong> reports. Download them from <a href="#/reports">Reports</a>, or use <em>🖨 Print</em> → <em>Save as PDF</em> any time.</p></section>
       <section class="card section"><h2>Administration</h2>
-        <p>Semester settings live in <code>config.json</code> in the <a href="${esc(S.ds.repoUrl)}" target="_blank" rel="noopener">tracker repository</a>: semester start date (${fmtDate(c.semesterStart)}), number of weeks (${esc(c.totalWeeks)}), grace days (${esc(c.graceDays)}), faculty GitHub usernames and the milestone list. Commit a change and the dashboard is rebuilt within a few minutes. The data also refreshes nightly.</p>
+        <p>Semester settings live in <code>config.json</code> in the <a href="${esc(S.ds.repoUrl)}" target="_blank" rel="noopener">tracker repository</a>: semester dates (${fmtDate(c.semesterStart)}${c.semesterEnd ? ' – ' + fmtDate(c.semesterEnd) : ''}), number of weeks (${esc(c.totalWeeks)}), grace days (${esc(c.graceDays)}), faculty GitHub usernames and the milestone list. Commit a change and the dashboard is rebuilt within a few minutes. The data also refreshes nightly.</p>
         <p class="muted small">Data last generated ${fmtDateTime(S.ds.generatedAt)}. <a href="?demo#/">Explore the demo with sample data</a>.</p></section>`;
   }
 
@@ -886,13 +1037,13 @@
       </section>
       ${problems.length ? `<section class="card"><div class="card-head"><h2>Marking problems</h2><span class="muted small">These marks were not recorded — fix the comment on GitHub (edit it) and they will be picked up.</span></div>${markIssuesList(problems)}</section>` : ''}
       ${s.groups.map((g) => `<section class="card"><div class="card-head"><h2><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span></a> ${esc(g.title)}</h2>
-          <div class="actions"><button class="btn primary sm" data-marks="${esc(g.id)}" data-week="${suggestWeek(g)}">✎ Enter marks · week ${suggestWeek(g)}</button></div></div>
+          <div class="actions">${canAssessGroup(g) ? `<button class="btn primary sm" data-marks="${esc(g.id)}" data-week="${suggestWeek(g)}">✎ Enter marks · week ${suggestWeek(g)}</button>` : ''}</div></div>
           <p class="muted small" style="margin-top:-6px">Click a week number to enter or change that week's marks. Out of ${maxWeek()} per week; total out of ${maxTotal()}, final scaled to ${finalOutOf()}.</p>
-          ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: g })}</section>`).join('') || `<div class="card empty"><h3>No assigned groups have registered yet</h3><p>Assigned group numbers: ${f.groups.map(esc).join(', ') || 'none'}</p></div>`}
+          ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: canAssessGroup(g) ? g : null })}</section>`).join('') || `<div class="card empty"><h3>No assigned groups have registered yet</h3><p>Assigned group numbers: ${f.groups.map(esc).join(', ') || 'none'}</p></div>`}
       <section class="card"><div class="card-head"><h2>Reports awaiting your remarks</h2><span class="muted small">${pending.length}</span></div>
         ${pending.length ? `<div class="table-wrap"><table class="data"><tbody>${pending.slice(0, 40).map((r) => `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td>Week ${esc(r.week)}</td>
           <td>${r.type === 'weekly' ? 'Group report' : esc(r.studentName || r.author)}</td><td>${rel(r.createdAt)}</td><td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
-          <td class="nowrap">${safeUrl(r.url) ? `<button class="btn sm" data-remark="${esc(r.issue)}">✎ Add remark</button>` : ''}</td></tr>`).join('')}</tbody></table></div>${pending.length > 40 ? `<p class="small muted"><a href="#/review">See all in the review queue</a></p>` : ''}` : '<p class="muted">All caught up 🎉</p>'}</section>`;
+          <td class="nowrap">${me() ? `<button class="btn sm" data-remark="${esc(r.issue)}">✎ Add remark</button>` : ''}</td></tr>`).join('')}</tbody></table></div>${pending.length > 40 ? `<p class="small muted"><a href="#/review">See all in the review queue</a></p>` : ''}` : '<p class="muted">All caught up 🎉</p>'}</section>`;
   }
 
   function markIssuesList(list) {
@@ -905,7 +1056,7 @@
     const f = S.filters.marks || (S.filters.marks = {});
     return `<div class="page-head"><div><div class="eyebrow">Assessment</div><h1>Marksheet</h1>
       <p>Weekly marks given by the assessing faculty, out of ${maxWeek()} per week. Total out of ${maxTotal()}, final scaled to ${finalOutOf()}. Unmarked weeks count as zero in the total.</p></div>
-      <div class="actions"><button class="btn" id="export-marks">⬇ Export marksheet (CSV)</button><button class="btn" onclick="window.print()">🖨 Print</button></div></div>
+      <div class="actions"><button class="btn" id="export-marks">⬇ Export marksheet (CSV)</button>${reportButtons({ pdf: pdfFor((f) => f.name === 'consolidated-marksheet.pdf'), print: printHref('marksheet=1'), label: 'marksheet' })}</div></div>
       <div class="filters"><input type="search" id="mq" placeholder="Search name, roll no., group…" value="${esc(f.q || '')}" aria-label="Search">
         <select id="mfac" aria-label="Faculty"><option value="">Faculty: all</option>${S.idx.faculty.map((x) => `<option value="${esc(x.key)}" ${f.fac === x.key ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
         <select id="mgroup" aria-label="Group"><option value="">Group: all</option>${S.ds.groups.map((g) => `<option value="${esc(g.id)}" ${f.group === g.id ? 'selected' : ''}>${esc(g.id)}</option>`).join('')}</select></div>
@@ -951,6 +1102,8 @@
   function openMarks(groupId, week) {
     const g = S.idx.groups.get(groupId);
     if (!g) return;
+    if (!me()) { openSignin(() => openMarks(groupId, week)); return; }
+    if (!canAssessGroup(g)) { toast(`Only ${groupFacultyName(g)} or a coordinator can enter marks for ${g.id}.`); return; }
     const dlg = $('#marks-dialog');
     const wSel = $('#marks-week');
     const upto = Math.max(1, S.ds.currentWeek);
@@ -959,12 +1112,13 @@
     $('#marks-sub').textContent = `${g.title} · assessing faculty: ${groupFacultyName(g)} · out of ${maxWeek()}`;
     const target = (w) => {
       const r = groupWeekly(g.id).get(w);
-      return r && safeUrl(r.url) ? { url: r.url, label: `the week ${w} group report (#${r.issue})` } : safeUrl(g.url) ? { url: g.url, label: `the group's registration issue (#${g.issue}) — no week ${w} report was submitted` } : null;
+      return r ? { issue: r.issue, label: `the week ${w} group report (#${r.issue})` } : { issue: g.issue, label: `the group's registration issue (#${g.issue}), as no week ${w} report was submitted` };
     };
     const fill = () => {
       const w = Number(wSel.value);
       $('#marks-rows').innerHTML = g.members.map((m, i) => {
-        const cur = studentMarks(memberKey(m)).get(w);
+        const key = memberKey(m);
+        const cur = S.pending.has(`${key}|${w}`) ? { value: S.pending.get(`${key}|${w}`) } : studentMarks(key).get(w);
         const ir = studentWeekly(m.github).get(w);
         return `<tr><td>${esc(m.roll || '—')}</td><td><strong>${esc(m.name)}</strong></td>
           <td>${ir ? `<a href="${reportHref(ir)}" target="_blank">${ir.late ? 'Late' : 'Submitted'} · ${verChip(ir)}</a>` : '<span class="chip bad">Not submitted</span>'}</td>
@@ -980,10 +1134,7 @@
         return `${m.roll || m.github}: ${inp.value}`;
       });
       $('#marks-preview').textContent = `/marks week ${w}\n${lines.join('\n')}`;
-      const t = target(w);
-      $('#marks-hint').innerHTML = t ? `This is copied to your clipboard. Paste it as a comment on ${esc(t.label)} and click <em>Comment</em>. The bot reacts 👍 when the marks are recorded.`
-        : 'Sample data — these reports are not on GitHub. In live mode this opens the right issue for you.';
-      $('#marks-go').textContent = t ? 'Copy & open GitHub ↗' : 'Copy';
+      $('#marks-hint').innerHTML = `Saved as a comment on ${esc(target(w).label)} as <strong>${esc(me().login)}</strong>${me().demo ? ' (demo — not saved)' : ''}. The bot confirms with 👍 and the marksheet updates in about a minute. To correct marks later, just save them again.`;
     };
     wSel.onchange = fill;
     $('#marks-cancel').onclick = () => dlg.close();
@@ -992,13 +1143,65 @@
       const bad = $$('#marks-rows input').find((inp) => inp.value !== '' && !(Number(inp.value) >= 0 && Number(inp.value) <= maxWeek()));
       if (bad) { bad.focus(); toast(`Marks must be between 0 and ${maxWeek()}`); return; }
       if (!$$('#marks-rows input').some((inp) => inp.value !== '')) { toast('Enter marks for at least one student'); return; }
-      try { await navigator.clipboard.writeText($('#marks-preview').textContent); toast('Marks copied — paste them as a comment on GitHub.'); } catch { toast('Copy the text from the preview box and paste it on GitHub.'); }
-      const t = target(Number(wSel.value));
-      if (t) window.open(t.url + '#issuecomment-new', '_blank', 'noopener');
-      dlg.close();
+      const w = Number(wSel.value);
+      const go = $('#marks-go');
+      go.disabled = true;
+      go.textContent = 'Saving…';
+      try {
+        await postComment(target(w).issue, $('#marks-preview').textContent);
+        $$('#marks-rows input').filter((inp) => inp.value !== '').forEach((inp) => S.pending.set(`${memberKey(g.members[Number(inp.dataset.i)])}|${w}`, Number(inp.value)));
+        dlg.close();
+        toast(me().demo ? 'Demo mode — marks shown locally only.' : 'Marks saved ✓ The marksheet refreshes automatically in about a minute.');
+        const y = window.scrollY;
+        route();
+        window.scrollTo(0, y);
+        watchForUpdate();
+      } catch (ex) { toast(ex.message); } finally { go.disabled = false; go.textContent = 'Save marks'; }
     };
     fill();
     dlg.showModal();
+  }
+
+  // ------------------------------------------------------------ reports --
+  const printHref = (q) => `print.html?${q}${DEMO ? '&demo' : ''}`;
+  const pdfFiles = () => (S.ds.pdfReports && S.ds.pdfReports.files) || [];
+  const pdfFor = (pred) => pdfFiles().find(pred) || null;
+  function reportButtons({ pdf, print, label = 'report' }) {
+    return `${pdf && safeUrl(pdf.url) ? `<a class="btn" href="${esc(pdf.url)}" title="${S.ds.pdfReports.final ? 'Final' : 'Provisional'} PDF generated ${fmtDateTime(S.ds.pdfReports.generatedAt)}">📄 PDF ${label}</a>` : ''}<a class="btn" href="${print}" target="_blank" rel="noopener">🖨 Print ${label}</a>`;
+  }
+
+  function viewReports() {
+    const pr = S.ds.pdfReports;
+    const c = cfg();
+    const finalDue = fmtDate(dueDate(c.totalWeeks));
+    const status = !pr
+      ? `<div class="callout warn">No PDF files have been generated yet. They are created automatically every night (00:00 IST). Meanwhile, use <strong>🖨 Print</strong> and choose <em>Save as PDF</em>.</div>`
+      : `<div class="callout ${pr.final ? '' : 'warn'}"><strong>${pr.final ? 'Final reports' : `Provisional reports — up to week ${esc(pr.week)}`}</strong> · generated ${fmtDateTime(pr.generatedAt)}.
+          ${pr.final ? 'The semester is complete; these are the end-of-semester reports.' : `Reports are regenerated every night. The <strong>final</strong> reports are produced automatically after week ${c.totalWeeks} closes (${finalDue}).`}
+          <a href="${esc(pr.releaseUrl)}" target="_blank" rel="noopener">All files on GitHub ↗</a></div>`;
+    const pdfLink = (f) => (f && safeUrl(f.url) ? `<a href="${esc(f.url)}">📄 PDF</a> <span class="muted small">${Math.round(f.size / 1024)} KB</span>` : '<span class="muted">—</span>');
+    const combined = [
+      ['All groups — complete progress reports', pdfFor((f) => f.name === 'all-groups-progress-reports.pdf'), printHref('all=groups')],
+      ['Consolidated marksheet (all students)', pdfFor((f) => f.name === 'consolidated-marksheet.pdf'), printHref('marksheet=1')],
+      ['All students — individual progress reports', null, printHref('all=students')],
+    ];
+    return `<div class="page-head"><div><div class="eyebrow">End of semester</div><h1>Progress reports</h1>
+      <p>Complete progress reports of every group and student in the department format — weekly activities, milestones, Git commit IDs, faculty remarks, marks and signature blocks.</p></div>
+      ${me() && isCoordinator() && !DEMO ? `<div class="actions"><a class="btn" href="${esc(S.ds.repoUrl)}/actions/workflows/sync-and-deploy.yml" target="_blank" rel="noopener" title="Open the workflow and click 'Run workflow'">⟳ Regenerate PDFs now ↗</a></div>` : ''}</div>
+      ${status}
+      <section class="card section"><div class="card-head"><h2>Combined reports</h2></div><div class="table-wrap"><table class="data"><tbody>
+        ${combined.map(([t, f, p]) => `<tr><td><strong>${t}</strong></td><td>${pdfLink(f)}</td><td><a href="${p}" target="_blank" rel="noopener">🖨 Print view</a></td></tr>`).join('')}
+      </tbody></table></div></section>
+      <section class="card"><div class="card-head"><h2>Group reports</h2><span class="muted small">Each includes the weekly group report, every member's individual progress, the marks table and milestones.</span></div>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Project</th><th>Faculty</th><th>PDF</th><th>Print</th></tr></thead><tbody>
+        ${groupsByFaculty().map((g) => `<tr><td><a class="gid" href="${groupHref(g.id)}">${esc(g.id)}</a></td><td>${esc(g.title)}</td><td>${esc(groupFacultyName(g))}</td>
+          <td>${pdfLink(pdfFor((f) => f.kind === 'group' && f.group === g.id))}</td><td><a href="${printHref('group=' + encodeURIComponent(g.id))}" target="_blank" rel="noopener">🖨 Print view</a></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No groups registered yet.</td></tr>'}
+        </tbody></table></div></section>
+      <section class="card"><div class="card-head"><h2>Student reports</h2></div>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Roll no.</th><th>Student</th><th>Group</th><th>PDF</th><th>Print</th></tr></thead><tbody>
+        ${groupsByFaculty().flatMap((g) => g.members.map((m) => `<tr><td>${esc(m.roll || '—')}</td><td>${esc(m.name)}</td><td><span class="gid">${esc(g.id)}</span></td>
+          <td>${pdfLink(pdfFor((f) => f.kind === 'student' && f.student === memberKey(m)))}</td><td><a href="${printHref('student=' + encodeURIComponent(memberKey(m)))}" target="_blank" rel="noopener">🖨 Print view</a></td></tr>`)).join('') || '<tr><td colspan="5" class="muted">No students yet.</td></tr>'}
+        </tbody></table></div></section>`;
   }
 
   function notFound(msg = 'Page not found.') {
@@ -1029,7 +1232,8 @@
   // ------------------------------------------------------------ remarks --
   function openRemark(issue) {
     const r = S.idx.byIssue.get(Number(issue));
-    if (!r || !safeUrl(r.url)) return;
+    if (!r) return;
+    if (!me()) { openSignin(() => openRemark(issue)); return; }
     const dlg = $('#remark-dialog');
     $('#remark-target').textContent = `${r.groupId} · Week ${r.week} · ${r.type === 'weekly' ? 'Weekly group report' : 'Individual report — ' + (r.studentName || r.author)} (#${r.issue})`;
     $('#remark-text').value = '';
@@ -1040,16 +1244,22 @@
       $('#remark-preview').textContent = `/remark ${t}${sc ? `\n/score ${sc}` : ''}`;
     };
     preview();
+    $('#remark-hint').textContent = `Saved as a comment on the GitHub issue as ${me().login}${me().demo ? ' (demo — not saved)' : ''}. Students are notified by GitHub.`;
     $('#remark-text').oninput = preview;
     $('#remark-score').onchange = preview;
     $('#remark-cancel').onclick = () => dlg.close();
     $('#remark-form').onsubmit = async (e) => {
       e.preventDefault();
       if (!$('#remark-text').value.trim() && !$('#remark-score').value) { $('#remark-text').focus(); return; }
-      const text = $('#remark-preview').textContent;
-      try { await navigator.clipboard.writeText(text); toast('Remark copied — paste it into the comment box on GitHub and click Comment.'); } catch { toast('Copy the text from the preview box and paste it on GitHub.'); }
-      window.open(r.url + '#issuecomment-new', '_blank', 'noopener');
-      dlg.close();
+      const go = $('#remark-go');
+      go.disabled = true;
+      go.textContent = 'Posting…';
+      try {
+        await postComment(r.issue, $('#remark-preview').textContent);
+        dlg.close();
+        toast(me() && me().demo ? 'Demo mode — remark not saved.' : 'Remark posted ✓ It appears on the dashboard in about a minute.');
+        watchForUpdate();
+      } catch (ex) { toast(ex.message); } finally { go.disabled = false; go.textContent = 'Post remark'; }
     };
     dlg.showModal();
     $('#remark-text').focus();
@@ -1075,11 +1285,18 @@
       case 'students': html = viewStudents(); break;
       case 'student': html = viewStudent(parts[1]); break;
       case 'report': html = viewReport(parts[1]); break;
-      case 'review': html = viewReview(q); break;
-      case 'marks': html = viewMarks(); break;
-      case 'faculty': html = parts[1] ? viewFaculty(parts[1]) : viewFacultyList(); break;
+      case 'review': html = me() ? viewReview(q) : gate('Faculty review queue', 'Sign in as faculty to review reports and add remarks.'); break;
+      case 'marks': html = me() ? viewMarks() : gate('Marksheet', 'The consolidated marksheet is available to faculty. Sign in with your GitHub account.'); break;
+      case 'faculty': {
+        if (!me()) { html = gate('Faculty dashboard', 'Sign in with your GitHub account to open your dashboard, enter weekly marks and add remarks.'); break; }
+        const own = myFaculty();
+        if (!parts[1]) { html = !isCoordinator() && own ? (location.replace(facultyHref(own)), '') : viewFacultyList(); break; }
+        html = isCoordinator() || (own && own.key === parts[1].toLowerCase()) ? viewFaculty(parts[1]) : gate('Not your dashboard', 'Faculty can open only their own dashboard. Coordinators can open every dashboard.');
+        break;
+      }
       case 'submit': html = viewSubmit(q); break;
       case 'help': html = viewHelp(); break;
+      case 'reports': html = viewReports(); break;
       default: html = notFound();
     }
     app.innerHTML = html;
@@ -1138,6 +1355,8 @@
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-remark]');
     if (b) { e.preventDefault(); e.stopPropagation(); openRemark(b.dataset.remark); return; }
+    const si = e.target.closest('[data-signin]');
+    if (si) { e.preventDefault(); openSignin(); return; }
     const mk = e.target.closest('[data-marks]');
     if (mk) { e.preventDefault(); e.stopPropagation(); openMarks(mk.dataset.marks, mk.dataset.week); }
   }, true);
@@ -1191,6 +1410,7 @@
     $('#brand-sub').textContent = `${c.institute} · Sem ${c.semester} · ${c.academicYear}`;
     document.title = `${c.courseName} Progress Tracker · ${c.institute}`;
     $('#demo-banner').hidden = !DEMO;
+    renderUserBox();
     $('#footer').innerHTML = `<span>${esc(c.institute)} · ${esc(c.courseName)} · Semester ${esc(c.semester)} · ${esc(c.academicYear)}</span>
       <span>Data from <a href="${esc(S.ds.repoUrl)}/issues" target="_blank" rel="noopener">GitHub issues</a> · updated ${rel(S.ds.generatedAt)}${DEMO ? ' · <strong>sample data</strong>' : ''}</span>`;
     route();

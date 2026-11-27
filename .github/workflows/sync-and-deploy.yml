@@ -10,9 +10,14 @@ on:
   schedule:
     - cron: "30 18 * * *" # every night at 00:00 IST
   workflow_dispatch:
+    inputs:
+      reports:
+        description: Generate PDF progress reports now
+        type: boolean
+        default: true
 
 permissions:
-  contents: read
+  contents: write # publish PDF reports as release assets
   issues: write
   pages: write
   id-token: write
@@ -38,6 +43,20 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERIFY_TOKEN: ${{ secrets.VERIFY_TOKEN }}
+      - name: Generate PDF progress reports (nightly / on demand)
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.reports)
+        run: node scripts/pdf-reports.js --site _site --out pdf-out
+      - name: Publish PDF reports
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.reports)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view progress-reports >/dev/null 2>&1 || gh release create progress-reports --title "Progress reports (PDF)" --notes "PDF progress reports generated automatically every night by the tracker. Download them from the dashboard's Reports page." --latest=false
+          gh release upload progress-reports pdf-out/* --clobber
+      - name: List PDF reports on the dashboard
+        run: node scripts/reports-manifest.js --data _site/data.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site

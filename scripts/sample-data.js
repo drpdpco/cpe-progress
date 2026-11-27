@@ -27,6 +27,7 @@ const startMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate
 const config = {
   ...baseConfig,
   semesterStart: new Date(startMs).toISOString().slice(0, 10),
+  semesterEnd: new Date(startMs + (7 * baseConfig.totalWeeks - 1) * DAY).toISOString().slice(0, 10),
   coordinators: ['hod-demo'],
   faculty: [
     { github: 'kulkarni-demo', name: 'Prof. S. Kulkarni', groups: ['G01', 'G02', 'G03', 'G04'] },
@@ -35,6 +36,7 @@ const config = {
     { github: 'iyer-demo', name: 'Dr. P. Iyer', groups: ['G13', 'G14', 'G15', 'G16', 'G17'] },
   ],
 };
+const MS = core.milestoneList(config).map((m) => m.name);
 const facultyOf = (gid) => config.faculty.find((f) => f.groups.includes(gid));
 const curWeek = core.currentWeek(config, now);
 
@@ -128,8 +130,8 @@ for (const g of groups) {
     if (!isCurrent && rand() > g.diligence + 0.08) continue; // missed week
     const late = !isCurrent && rand() < 0.13;
     const created = late ? weekEnd + (config.graceDays + 1 + Math.floor(rand() * 3)) * DAY + 5 * 3600e3 : weekEnd - Math.floor(rand() * 3) * DAY + 15 * 3600e3;
-    const mIdx = Math.min(config.milestones.length - 1, Math.floor((w - 1) * config.milestones.length / config.totalWeeks + rand() * 0.6));
-    const milestone = rand() < 0.75 ? config.milestones[mIdx] : 'No new milestone this week';
+    const mIdx = Math.min(MS.length - 1, Math.floor((w - 1) * MS.length / config.totalWeeks + rand() * 0.6));
+    const milestone = rand() < 0.75 ? MS[mIdx] : 'No new milestone this week';
     const shas = Array.from({ length: 1 + Math.floor(rand() * 3) }, () => hex(40));
     const submitter = g.id === 'G03' && w === 4 ? 'outsider-demo' : pick(g.members).github;
     const reportDate = new Date(Math.min(created, weekEnd)).toISOString().slice(0, 10);
@@ -139,7 +141,7 @@ for (const g of groups) {
       milestone_achieved: milestone,
       milestone_details: milestone.startsWith('No') ? '' : `Completed "${milestone}" and reviewed it with the guide.`,
       git_commit_ids: shas.map((s) => s.slice(0, rand() < 0.5 ? 7 : 40)).join('\n'),
-      plan_for_next_week: `- Continue with ${config.milestones[Math.min(mIdx + 1, config.milestones.length - 1)].toLowerCase()}`,
+      plan_for_next_week: `- Continue with ${MS[Math.min(mIdx + 1, MS.length - 1)].toLowerCase()}`,
       challenges_faced: rand() < 0.4 ? 'Coordinating schedules during internal exams.' : '',
       declaration: '- [X] This report was discussed and agreed upon by all group members.',
     }, submitter, created);

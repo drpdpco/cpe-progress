@@ -3,7 +3,8 @@
   "courseName": "Capstone Project",
   "semester": "VI",
   "academicYear": "2026-27",
-  "semesterStart": "2027-01-04",
+  "semesterStart": "2026-12-15",
+  "semesterEnd": "2027-03-31",
   "totalWeeks": 15,
   "graceDays": 2,
   "timezone": "+05:30",
@@ -16,16 +17,17 @@
     { "github": "FACULTY_3_GITHUB", "name": "Faculty 3", "groups": ["G11", "G12", "G13", "G14", "G15"] },
     { "github": "FACULTY_4_GITHUB", "name": "Faculty 4", "groups": ["G16", "G17", "G18", "G19", "G20"] }
   ],
+  "reportSignatures": ["Project Guide", "Project Coordinator", "Head of Department"],
   "milestones": [
-    "Problem Identification & Literature Survey",
-    "Requirement Analysis (SRS)",
-    "System Design (Architecture / UML)",
-    "UI/UX Design & Prototype",
-    "Module Implementation",
-    "Integration of Modules",
-    "Testing & Validation",
-    "Deployment",
-    "Documentation & Project Report",
-    "Final Presentation & Demo"
+    { "name": "Problem Identification & Literature Survey", "week": 2 },
+    { "name": "Requirement Analysis (SRS)", "week": 3 },
+    { "name": "System Design (Architecture / UML)", "week": 5 },
+    { "name": "UI/UX Design & Prototype", "week": 6 },
+    { "name": "Module Implementation", "week": 9 },
+    { "name": "Integration of Modules", "week": 11 },
+    { "name": "Testing & Validation", "week": 12 },
+    { "name": "Deployment", "week": 13 },
+    { "name": "Documentation & Project Report", "week": 14 },
+    { "name": "Final Presentation & Demo", "week": 15 }
   ]
 }

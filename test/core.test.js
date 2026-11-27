@@ -219,3 +219,17 @@ test('marks: assigned faculty, coordinators and owner only; latest wins; problem
     [[1, '+1', false], [2, 'confused', false], [4, 'confused', false], [5, '+1', true], [6, 'confused', false], [7, 'confused', false]]);
   assert.deepEqual(ds.groups.map((g) => g.faculty && g.faculty.name), ['Prof A', 'Prof B']);
 });
+
+test('semester end stretches the last week; completion and milestones', () => {
+  const c = { semesterStart: '2026-12-15', semesterEnd: '2027-03-31', totalWeeks: 15, graceDays: 2, timezone: '+05:30',
+    milestones: ['A', { name: 'B', week: 4 }] };
+  assert.deepEqual(core.weekRange(c, 1), { start: '2026-12-15', end: '2026-12-21' });
+  assert.deepEqual(core.weekRange(c, 15), { start: '2027-03-23', end: '2027-03-31' });
+  assert.equal(core.weekDueDate(c, 14), '2027-03-24');
+  assert.equal(core.weekDueDate(c, 15), '2027-04-02');
+  assert.equal(core.currentWeek(c, new Date('2026-12-15T00:00:00+05:30')), 1);
+  assert.equal(core.currentWeek(c, new Date('2027-03-30T12:00:00Z')), 15);
+  assert.equal(core.semesterComplete(c, new Date('2027-04-02T18:00:00Z')), false);
+  assert.equal(core.semesterComplete(c, new Date('2027-04-03T00:00:00Z')), true);
+  assert.deepEqual(core.milestoneList(c), [{ name: 'A', week: null }, { name: 'B', week: 4 }]);
+});
