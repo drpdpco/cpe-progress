@@ -6,7 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Submit **one report per week for your group**. Made a mistake? **Edit the issue** instead of opening a new one — the automated checks re-run.
+        Submit **one report per week for your group** — **any member** of the group can submit it. Each student also submits their own **Individual task submission**.
+        Made a mistake, or your teacher asked for a revision? **Edit the issue** instead of opening a new one — the automated checks re-run.
         A bot verifies every commit ID against your group's repository within a minute or two.
 
         **Project milestones**
@@ -84,14 +85,6 @@ body:
         9f8e7d6
     validations:
       required: true
-  - type: textarea
-    id: next_plan
-    attributes:
-      label: Plan for next week
-  - type: textarea
-    id: challenges
-    attributes:
-      label: Challenges faced
   - type: checkboxes
     id: declaration
     attributes:

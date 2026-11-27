@@ -149,8 +149,6 @@ for (const g of groups) {
       milestone_achieved: milestone,
       milestone_details: milestone.startsWith('No') ? '' : `Completed "${core.normalizeMilestone(milestone)}" and reviewed it with the guide.`,
       git_commit_ids: shas.map((s) => s.slice(0, rand() < 0.5 ? 7 : 40)).join('\n'),
-      plan_for_next_week: `- Continue with ${MS[Math.min(cur + 1, MS.length - 1)].toLowerCase()}`,
-      challenges_faced: rand() < 0.4 ? 'Coordinating schedules during internal exams.' : '',
       declaration: '- [X] This report was discussed and agreed upon by all group members.',
     }, submitter, created);
     issue._shas = shas;
@@ -158,7 +156,8 @@ for (const g of groups) {
     if (!isCurrent && rand() < 0.72) {
       const text = late ? REMARKS[8] : pick(REMARKS);
       const score = 6 + Math.floor(rand() * 5);
-      mkComment(issue, g.fac, `/remark ${text}\n/score ${score}`, created + (1 + Math.floor(rand() * 3)) * DAY);
+      const decision = rand() < 0.1 ? '/revise' : '/approve';
+      mkComment(issue, g.fac, `${decision}\n/score ${score}\n/remark ${decision === '/revise' ? 'Commit IDs do not match the activities. Update the report.' : text}`, created + (1 + Math.floor(rand() * 3)) * DAY);
     }
     if (rand() < 0.15) mkComment(issue, pick(g.members).github, 'Updated the commit list as discussed in the review.', created + 2 * 3600e3, 'NONE');
 
@@ -171,10 +170,12 @@ for (const g of groups) {
         tasks_completed: `- ${pick(ACTIVITY[mIdx])}\n- Reviewed teammates' pull requests`,
         module_or_contribution_area: pick(['Front-end', 'Back-end API', 'Database', 'ML model', 'Testing', 'Documentation', 'Hardware / IoT']),
         git_commit_ids: ishas.map((s) => s.slice(0, 7)).join(', '), hours_spent: String(4 + Math.floor(rand() * 10)),
-        plan_for_next_week: 'Complete pending tasks from the sprint board.', challenges_faced: '',
       }, m.github, icreated);
       ii._shas = ishas;
-      if (!isCurrent && rand() < 0.35) mkComment(ii, g.fac, `/remark ${pick(REMARKS)}`, icreated + 2 * DAY);
+      if (!isCurrent && rand() < 0.75) {
+        const rev = rand() < 0.12;
+        mkComment(ii, g.fac, rev ? '/revise\n/remark Describe the tasks in more detail and add your own commit IDs.' : `/approve${rand() < 0.4 ? `\n/remark ${pick(REMARKS)}` : ''}`, icreated + 2 * DAY);
+      }
       ii._member = m;
     }
   }

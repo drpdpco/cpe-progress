@@ -25,6 +25,8 @@ const LABEL_DEFS = {
   'needs-attention': ['d93f0b', 'Automated checks found a problem'],
   reviewed: ['8250df', 'Faculty remark recorded'],
   late: ['fbca04', 'Submitted after the due date'],
+  approved: ['0e8a16', 'Approved by the assessing teacher'],
+  'needs-revision': ['b60205', 'Teacher asked for a revision — edit the issue'],
   excluded: ['cccccc', 'Ignored by the dashboard'],
 };
 

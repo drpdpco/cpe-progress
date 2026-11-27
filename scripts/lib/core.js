@@ -15,7 +15,7 @@ const TYPE_LABELS = {
   weekly: 'weekly-report',
   individual: 'individual-report',
 };
-const MANAGED_LABELS = ['verified', 'needs-attention', 'reviewed', 'late'];
+const MANAGED_LABELS = ['verified', 'needs-attention', 'reviewed', 'late', 'approved', 'needs-revision'];
 const EXCLUDE_LABELS = ['excluded', 'invalid', 'spam'];
 const ATTENTION_FLAGS = ['unknown-group', 'not-member', 'invalid-week', 'invalid-date', 'no-commits', 'commit-invalid'];
 
@@ -152,12 +152,22 @@ function parseFacultyCommand(body) {
   const rm = text.match(/^[ \t]*\/remarks?\b[ \t]*([\s\S]*)$/im);
   const sc = text.match(/^[ \t]*\/score[ \t]+(\d+(?:\.\d+)?)(?:[ \t]*\/[ \t]*(\d+))?/im);
   if (!rm && !sc) return null;
-  const remark = rm ? rm[1].replace(/^[ \t]*\/score\b.*$/gim, '').trim() : '';
+  const remark = rm ? rm[1].replace(/^[ \t]*\/(?:score|marks?|approved?|revise|revision|needs-revision|reject|rework)\b.*$/gim, '').trim() : '';
   return {
     text: remark,
     score: sc ? Number(sc[1]) : null,
     outOf: sc && sc[2] ? Number(sc[2]) : (sc ? 10 : null),
   };
+}
+
+/** Teacher's review decision in a comment: 'approved' | 'revise' | null (last one wins). */
+function parseDecision(body) {
+  let d = null;
+  for (const line of String(body || '').replace(/\r\n/g, '\n').split('\n')) {
+    if (/^[ \t]*\/approved?\b/i.test(line)) d = 'approved';
+    else if (/^[ \t]*\/(?:revise|revision|needs-revision|reject|rework)\b/i.test(line)) d = 'revise';
+  }
+  return d;
 }
 
 function classifyIssue(issue) {
@@ -385,8 +395,8 @@ function renderBotComment(report, group, v, config) {
     '',
     table,
     '',
-    '> **Faculty:** reply with `/remark <your feedback>` (optionally add a line `/score 8`) to record remarks on the dashboard.',
-    '> **Students:** to fix a mistake, edit this issue — the checks re-run automatically.',
+    '> **Teacher:** review this from your faculty dashboard, or reply with `/approve` or `/revise` plus `/remark <feedback>`' + (report.type === 'individual' ? ' and `/marks 8`.' : '.'),
+    '> **Students:** to fix a mistake or after a revision request, edit this issue — the checks re-run automatically.',
     '',
     `<sub>Last checked ${v.checkedAt}</sub>`,
     `<!-- cpe-data:${encodeData(v)} -->`,
@@ -431,8 +441,6 @@ function parseReport(issue, type) {
     rawDate: f.report_date || '',
     date: parseDate(f.report_date),
     commitIds: parseCommits(f.git_commit_ids),
-    nextPlan: f.plan_for_next_week || '',
-    challenges: f.challenges_faced || '',
     author: issue.user ? issue.user.login : '',
     createdAt: issue.created_at,
     updatedAt: issue.updated_at,
@@ -520,6 +528,12 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
   for (const r of reports) {
     const g = groupMap.get(r.groupId);
     r.groupTitle = g ? g.title : null;
+    r.review = null;
+    for (const c of byIssue.get(r.issue) || []) {
+      if (!c.user || c.user.login === botLogin || !isFaculty(c, config) || !canAssess(c, g, config)) continue;
+      const d = parseDecision(c.body);
+      if (d && (!r.review || Date.parse(c.created_at) >= Date.parse(r.review.at))) r.review = { status: d, by: c.user.login, at: c.created_at, url: c.html_url || null };
+    }
     r.flags = [];
     if (!g) r.flags.push('unknown-group');
     else if (!isMember(g, r.author)) r.flags.push('not-member');
@@ -646,6 +660,8 @@ function desiredLabels(item, kind) {
   if (item.flags.some((f) => ATTENTION_FLAGS.includes(f))) set.add('needs-attention');
   else if (item.verification === 'verified') set.add('verified');
   if (item.late) set.add('late');
+  if (item.review && item.review.status === 'approved') set.add('approved');
+  if (item.review && item.review.status === 'revise') set.add('needs-revision');
   return set;
 }
 
@@ -654,7 +670,7 @@ module.exports = {
   slug, parseIssueForm, renderFormBody, normalizeGroupId, parseMembers, parseCommits, parseDate, parseRepo,
   parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, weekDueDate, weekRange, isLate,
   currentWeek, encodeData, decodeData, findBotComment, isFaculty, extractRemarks, renderBotComment,
-  semesterComplete, milestoneList, normalizeMilestone,
+  semesterComplete, milestoneList, normalizeMilestone, parseDecision,
   facultyConfig, facultyForGroup, canAssess, memberKey, findMember, parseMarksCommand, resolveMarks,
   parseRegistration, parseReport, isMember, buildDataset, desiredLabels, groupComments,
 };

@@ -351,6 +351,12 @@ table.marks-input td { vertical-align: middle; }
 table.sheet td.pending { color: var(--primary); font-style: italic; }
 @media (max-width: 1180px) { .user-box { margin: 8px 0 0; justify-content: center; } }
 
+/* ---------- review ---------- */
+.decision { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
+.decision label { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--border-strong); border-radius: 99px; cursor: pointer; font-weight: 600; font-size: .86rem; color: var(--text) !important; margin: 0 !important; }
+.decision label:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); color: var(--primary) !important; }
+.decision input { accent-color: var(--primary); }
+
 /* ---------- print ---------- */
 @media print {
   .topbar, .footer, .demo-banner, .no-print, .tabs, .report-foot .btn, .filters { display: none !important; }

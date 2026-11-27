@@ -244,3 +244,28 @@ test('milestone dropdown values are normalised to the milestone name', () => {
     body: core.renderFormBody(core.FORM_LABELS.weekly, { group_number: 'G01', week_number: '9', milestone_achieved: 'Implementation - Phase 1 (core modules) (weeks 4–9)' }) };
   assert.equal(core.parseReport(issue, 'weekly').milestone, 'Implementation - Phase 1 (core modules)');
 });
+
+test('teacher review: /approve and /revise from the assigned teacher only; remark text stays clean', () => {
+  assert.equal(core.parseDecision('/approve\n/remark ok'), 'approved');
+  assert.equal(core.parseDecision('/revise\n/remark add tests'), 'revise');
+  assert.equal(core.parseDecision('/approve\n/revise'), 'revise');
+  assert.equal(core.parseDecision('please /approve'), null);
+  assert.deepEqual(core.parseFacultyCommand('/approve\n/marks 8\n/remark Well done.\nKeep it up.'), { text: 'Well done.\nKeep it up.', score: null, outOf: null });
+  const comments = [
+    cm(11, 4, 'fac-b', '/approve', '2027-01-12T00:00:00Z'), // not assigned to G01 -> ignored
+    cm(12, 4, 'bob', '/approve', '2027-01-12T01:00:00Z'), // student -> ignored
+    cm(13, 4, 'fac-a', '/revise\n/remark Add screenshots.', '2027-01-12T02:00:00Z'),
+    cm(14, 3, 'fac-a', '/revise', '2027-01-12T00:00:00Z'),
+    cm(15, 3, 'coord', '/approve\n/remark Fixed, approved.', '2027-01-13T00:00:00Z'),
+  ];
+  const ds = core.buildDataset({ issues: marksFixture(), comments, config: mcfg, repo: 'o/r' });
+  const by = Object.fromEntries(ds.reports.map((r) => [r.issue, r]));
+  assert.equal(by[4].review.status, 'revise');
+  assert.equal(by[4].review.by, 'fac-a');
+  assert.equal(by[4].remarks[0].text, 'Add screenshots.');
+  assert.equal(by[3].review.status, 'approved');
+  assert.equal(by[3].review.by, 'coord');
+  assert.ok(core.desiredLabels(by[3], 'report').has('approved'));
+  assert.ok(core.desiredLabels(by[4], 'report').has('needs-revision'));
+  assert.equal('nextPlan' in by[3], false);
+});

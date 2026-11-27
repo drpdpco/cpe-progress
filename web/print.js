@@ -86,8 +86,10 @@
 
   function status(r, w) {
     if (r) {
-      const base = r.late ? 'Submitted late' : 'Submitted';
-      return r.remarks.length ? `Reviewed${r.late ? ' (late)' : ''}` : base;
+      const late = r.late ? '<br><span class="muted">(submitted late)</span>' : '';
+      if (r.review && r.review.status === 'approved') return `Approved${late}`;
+      if (r.review && r.review.status === 'revise') return `<span class="bad">Needs revision</span>${late}`;
+      return `Submitted – awaiting review${late}`;
     }
     return genAt() > dueMs(w) ? '<span class="bad">Not submitted</span>' : 'Due';
   }

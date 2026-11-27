@@ -1,12 +1,13 @@
-name: "🧑‍💻 Individual student progress report"
-description: Each student's own weekly contribution — tasks, module, commits and hours.
+name: "🧑‍💻 Individual task submission (each student)"
+description: Every student submits their own weekly task — work done, module, Git commits and hours. Your teacher reviews it.
 title: "[Individual] G__ · Week __ · Your name"
 labels: ["individual-report"]
 body:
   - type: markdown
     attributes:
       value: |
-        Submit from **your own GitHub account** (it must be listed in your group's registration). One report per student per week.
+        **Every student of the group submits this individually**, from **their own GitHub account** (it must be listed in your group's registration). One submission per student per week.
+        Your assessing teacher reviews it — **Approved** or **Needs revision** — with remarks and marks. If revision is needed, **edit this issue** (don't open a new one).
   - type: input
     id: group
     attributes:
@@ -38,6 +39,7 @@ body:
     attributes:
       label: Report date
       description: Format YYYY-MM-DD
+      placeholder: "2026-12-21"
     validations:
       required: true
   - type: textarea
@@ -66,11 +68,3 @@ body:
     attributes:
       label: Hours spent
       placeholder: "8"
-  - type: textarea
-    id: next_plan
-    attributes:
-      label: Plan for next week
-  - type: textarea
-    id: challenges
-    attributes:
-      label: Challenges faced

@@ -66,11 +66,17 @@
 
   <dialog id="remark-dialog" class="dialog">
     <form method="dialog" id="remark-form">
-      <h3>Add faculty remark</h3>
+      <h3 id="remark-title">Review submission</h3>
       <p class="muted" id="remark-target"></p>
+      <div id="review-decision" class="decision" role="radiogroup" aria-label="Review decision">
+        <label><input type="radio" name="decision" value="approved"> ✓ Approve</label>
+        <label><input type="radio" name="decision" value="revise"> ↺ Needs revision</label>
+        <label><input type="radio" name="decision" value="" checked> Comment only</label>
+      </div>
+      <div id="review-marks-row" class="field" style="max-width:260px"><label for="review-marks" id="review-marks-label">Marks for this week</label><input id="review-marks" type="number" min="0" step="0.5" placeholder="e.g. 8"></div>
       <label for="remark-text">Remark</label>
-      <textarea id="remark-text" rows="6" placeholder="e.g. Good progress. Add unit tests for the API module before next review." required></textarea>
-      <label for="remark-score">Score (optional)</label>
+      <textarea id="remark-text" rows="5" placeholder="e.g. Good progress. Add unit tests for the API module before next review."></textarea>
+      <label for="remark-score" id="remark-score-label">Report score (optional)</label>
       <select id="remark-score">
         <option value="">No score</option>
         <option>10</option><option>9</option><option>8</option><option>7</option><option>6</option>
@@ -82,7 +88,7 @@
       </div>
       <div class="dialog-actions">
         <button type="button" class="btn" value="cancel" id="remark-cancel">Cancel</button>
-        <button type="submit" class="btn primary" id="remark-go">Post remark</button>
+        <button type="submit" class="btn primary" id="remark-go">Save review</button>
       </div>
     </form>
   </dialog>

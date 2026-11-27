@@ -417,6 +417,18 @@
     return `<span class="chip ${m[0]}">${m[1]}</span>`;
   }
 
+  function reviewChip(r) {
+    if (r.review && r.review.status === 'approved') return `<span class="chip ok" title="Approved by ${esc(facultyName(r.review.by))} on ${fmtDate(r.review.at)}">✓ Approved</span>`;
+    if (r.review && r.review.status === 'revise') return `<span class="chip bad" title="Revision requested by ${esc(facultyName(r.review.by))} on ${fmtDate(r.review.at)}">↺ Needs revision</span>`;
+    return '<span class="chip warn">Awaiting review</span>';
+  }
+  const reviewLabel = (r) => (r.review ? (r.review.status === 'approved' ? 'Approved' : 'Needs revision') : 'Awaiting review');
+  function reviewButton(r) {
+    if (!me()) return '';
+    const g = S.idx.groups.get(r.groupId);
+    return `<button class="btn sm ${canAssessGroup(g) ? 'primary' : ''}" data-remark="${esc(r.issue)}">${canAssessGroup(g) ? '✎ Review' : '✎ Add remark'}</button>`;
+  }
+
   function flagChips(r, skip = []) {
     return r.flags.filter((f) => !skip.includes(f) && FLAG_TEXT[f]).map((f) => `<span class="chip ${FLAG_TEXT[f][0]}">${FLAG_TEXT[f][1]}</span>`).join('');
   }
@@ -443,6 +455,13 @@
       ${m.text ? `<div class="remark-body prose">${mdLite(m.text)}</div>` : ''}</div>`).join('')}</div>`;
   }
 
+  /** Marks recorded for the author of an individual report, for that week. */
+  function marksFor(r) {
+    const g = S.idx.groups.get(r.groupId);
+    const m = g && g.members.find((x) => x.github && x.github.toLowerCase() === r.author.toLowerCase());
+    return m ? studentMarks(memberKey(m)).get(r.week) || null : null;
+  }
+
   function reportCard(r, { showGroup = true } = {}) {
     const g = S.idx.groups.get(r.groupId);
     const isW = r.type === 'weekly';
@@ -459,7 +478,7 @@
         <div class="chips">
           ${r.late ? '<span class="chip warn">! Late</span>' : (r.dueDate ? '<span class="chip ok">✓ On time</span>' : '')}
           ${verChip(r)}
-          ${r.remarks.length ? `<span class="chip violet">✎ ${plural(r.remarks.length, 'remark')}</span>` : '<span class="chip">Awaiting remark</span>'}
+          ${reviewChip(r)}${r.remarks.length ? `<span class="chip violet">✎ ${plural(r.remarks.length, 'remark')}</span>` : ''}
           ${flagChips(r, ['late', 'commit-invalid', 'no-commits'])}
         </div>
       </div>
@@ -468,21 +487,19 @@
           ${isW && r.milestone ? `<section><h4>Milestone achieved</h4><span class="milestone">${r.milestone.startsWith('No ') ? '' : '★ '}${esc(r.milestone)}</span>${r.milestoneDetails ? `<div class="prose small" style="margin-top:6px">${mdLite(r.milestoneDetails)}</div>` : ''}</section>` : ''}
           ${!isW && (r.contribution || r.hours) ? `<section class="chips">${r.contribution ? `<span class="chip blue">Module: ${esc(r.contribution)}</span>` : ''}${r.hours ? `<span class="chip">⏱ ${esc(r.hours)} h</span>` : ''}</section>` : ''}
           <section><h4>${isW ? 'Activities completed' : 'Tasks completed'}</h4><div class="prose">${mdLite(r.activities)}</div></section>
-          ${r.nextPlan || r.challenges ? `<section><details class="more"><summary>Next week's plan & challenges</summary>
-            ${r.nextPlan ? `<h4>Plan for next week</h4><div class="prose">${mdLite(r.nextPlan)}</div>` : ''}
-            ${r.challenges ? `<h4 style="margin-top:8px">Challenges faced</h4><div class="prose">${mdLite(r.challenges)}</div>` : ''}</details></section>` : ''}
         </div>
         <div>
           <section><h4>Git commit IDs</h4>${commitList(r)}
             ${r.activityCount !== null && r.activityCount !== undefined ? `<p class="small muted" style="margin:8px 0 0">${r.activityCount >= 100 ? '100+' : esc(r.activityCount)} ${isW ? 'commits in the group repository' : 'commits by this student'} during the 7 days up to the report date.</p>` : ''}
           </section>
-          <section><h4>Faculty remarks</h4>${remarksHtml(r.remarks, '<p class="muted small">No remarks yet.</p>')}</section>
+          <section><h4>Teacher review</h4>${r.review ? `<p class="small" style="margin:0 0 6px">${reviewChip(r)} by <strong>${esc(facultyName(r.review.by))}</strong> on ${fmtDate(r.review.at)}</p>` : '<p class="muted small" style="margin:0 0 6px">Not reviewed yet.</p>'}
+            ${r.type === 'individual' && marksFor(r) ? `<p class="small" style="margin:0 0 6px">Marks for week ${esc(r.week)}: <strong>${fmtNum(marksFor(r).value)} / ${maxWeek()}</strong></p>` : ''}${remarksHtml(r.remarks, '')}</section>
         </div>
       </div>
       <div class="report-foot">
         <span>Issue #${esc(r.issue)}${r.duplicate ? ` · superseded by <a href="#/report/${esc(r.supersededBy)}">#${esc(r.supersededBy)}</a>` : ''}${r.dueDate ? ` · due ${fmtDate(r.dueDate)}` : ''}${r.verifiedAt ? ` · checked ${rel(r.verifiedAt)}` : ''}</span>
         <span class="actions">
-          ${me() ? `<button class="btn sm" data-remark="${esc(r.issue)}">✎ Add remark</button>` : ''}${issueUrl ? `<a class="btn sm" href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a>` : '<span class="muted">Sample report (not on GitHub)</span>'}
+          ${reviewButton(r)}${issueUrl ? `<a class="btn sm" href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a>` : '<span class="muted">Sample report (not on GitHub)</span>'}
         </span>
       </div>
     </article>`;
@@ -542,7 +559,7 @@
     const indiv = canon.filter((r) => r.type === 'individual');
     const withCommits = canon.filter((r) => r.commits.length);
     const verified = withCommits.filter((r) => r.verification === 'verified').length;
-    const reviewed = canon.filter((r) => r.remarks.length).length;
+    const reviewed = canon.filter((r) => r.review).length;
     const students = S.idx.students.filter((s) => !s.unlisted).length;
     const pd = pastDueWeeks();
     const expected = ds.groups.length * pd.length;
@@ -579,7 +596,7 @@
       <div class="kpi"><div class="label">Individual reports</div><div class="value">${indiv.length}</div><div class="sub">from ${plural(new Set(indiv.map((r) => r.author)).size, 'student')}</div></div>
       <div class="kpi"><div class="label">Marks entered</div><div class="value">${pct(mp.have, mp.need)}%</div><div class="sub"><a href="#/marks">${mp.have} of ${mp.need} student-weeks</a></div></div>
       <div class="kpi"><div class="label">Commits verified</div><div class="value">${pct(verified, withCommits.length)}%</div><div class="sub">${verified} of ${plural(withCommits.length, 'report')}</div></div>
-      <div class="kpi"><div class="label">Faculty reviewed</div><div class="value">${pct(reviewed, canon.length)}%</div><div class="sub"><a href="#/review">${canon.length - reviewed} awaiting remarks</a></div></div>
+      <div class="kpi"><div class="label">Teacher reviewed</div><div class="value">${pct(reviewed, canon.length)}%</div><div class="sub"><a href="#/review">${canon.length - reviewed} awaiting review</a></div></div>
     </section>`;
 
     html += facultyTable();
@@ -841,10 +858,11 @@
     });
     const bad = (r) => r.flags.some((x) => FLAG_TEXT[x] && FLAG_TEXT[x][0] === 'bad');
     const tabs = {
-      pending: ['Awaiting remarks', base.filter((r) => !r.remarks.length).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))],
+      pending: ['Awaiting review', base.filter((r) => !r.review).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))],
+      revise: ['Needs revision', base.filter((r) => r.review && r.review.status === 'revise')],
       attention: ['Needs attention', base.filter(bad)],
       late: ['Late', base.filter((r) => r.late)],
-      reviewed: ['Reviewed', base.filter((r) => r.remarks.length)],
+      reviewed: ['Approved', base.filter((r) => r.review && r.review.status === 'approved')],
       all: ['All', base],
     };
     const mi = (S.ds.markIssues || []).filter((x) => { const g = S.idx.groups.get(x.groupId); return !f.guide || (g && g.faculty && g.faculty.github.toLowerCase() === f.guide) || String(x.by).toLowerCase() === f.guide; });
@@ -862,13 +880,13 @@
         <table class="data"><thead><tr><th>Issue</th><th>Title</th><th>Reason</th></tr></thead><tbody>${list.map((x) => `<tr><td>${safeUrl(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">#${esc(x.issue)}</a>` : '#' + esc(x.issue)}</td><td>${esc(x.title)}</td><td>${esc(x.reason)}</td></tr>`).join('')}</tbody></table></div>`;
       return;
     }
-    $('#review-list').innerHTML = list.length ? `<div class="card" style="padding:6px 8px"><div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Week</th><th>Report</th><th>Submitted</th><th>Status</th><th>Remarks</th><th></th></tr></thead><tbody>
+    $('#review-list').innerHTML = list.length ? `<div class="card" style="padding:6px 8px"><div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Week</th><th>Report</th><th>Submitted</th><th>Checks</th><th>Review</th><th></th></tr></thead><tbody>
       ${list.map((r) => `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td>${esc(r.week)}</td>
         <td>${r.type === 'weekly' ? 'Group report' : esc(r.studentName || r.author)}<div class="muted small">by ${esc(r.author)}</div></td>
         <td class="nowrap">${fmtDate(r.createdAt)}<div class="muted small">${rel(r.createdAt)}</div></td>
         <td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
-        <td>${r.remarks.length ? `<span class="chip violet">${r.remarks.length}</span>` : '<span class="muted">—</span>'}</td>
-        <td class="nowrap">${me() ? `<button class="btn sm" data-remark="${esc(r.issue)}">✎ Add remark</button>` : ''}</td></tr>`).join('')}
+        <td>${reviewChip(r)}${r.remarks.length ? ` <span class="chip violet">${r.remarks.length}</span>` : ''}</td>
+        <td class="nowrap">${reviewButton(r)}</td></tr>`).join('')}
       </tbody></table></div></div>` : `<div class="card empty"><h3>Nothing here 🎉</h3><p>No reports in this list for the selected filters.</p></div>`;
   }
 
@@ -939,15 +957,17 @@
         <section class="card"><h2>For students</h2><ul>
           <li>Create a GitHub account and make sure your username is listed in your group's registration.</li>
           <li>Commit your project work regularly to your group repository. Keep it <strong>public</strong>, or ask the coordinator to add read access, so commits can be verified.</li>
-          <li>Every week (weeks 1–${esc(c.totalWeeks)}), one member submits the <strong>weekly group report</strong> and <strong>every member</strong> submits an <strong>individual report</strong> from their own account.</li>
+          <li>Every week (weeks 1–${esc(c.totalWeeks)}), <strong>any member</strong> submits the <strong>weekly group report</strong>, and <strong>every student</strong> submits their own <strong>individual task</strong> from their own GitHub account.</li>
+          <li>Your assessing teacher reviews each submission: <strong>Approved</strong> or <strong>Needs revision</strong>, with remarks and marks. You get a GitHub notification.</li>
           <li>Reports are due by the end of each week plus ${plural(c.graceDays || 0, 'grace day')}. Week 1 starts on ${fmtDate(c.semesterStart)}${c.semesterEnd ? ` and week ${c.totalWeeks} ends on ${fmtDate(c.semesterEnd)}` : ''}.</li>
           <li>Find commit IDs with <code>git log --oneline</code>, or copy them from the repository's <em>Commits</em> page on GitHub.</li>
-          <li>Wrong details? <strong>Edit</strong> your issue; don't create a duplicate. The latest submission for a week replaces earlier ones.</li>
+          <li>Wrong details, or revision requested? <strong>Edit</strong> your issue; don't create a duplicate. The latest submission for a week replaces earlier ones.</li>
         </ul><a class="btn primary" href="#/submit">Submit a report</a></section>
         <section class="card"><h2>For faculty</h2>
           <p><strong>Sign in:</strong> click <em>Faculty sign in</em> (top right). Faculty use their own GitHub account (GitHub username + password); the first time on a device you create a sign-in key on GitHub and paste it. After signing in you land on your dashboard, where <em>✎ Enter marks</em> and <em>✎ Add remark</em> save directly. Only the groups assigned to you can be marked.</p>
           <p>The dashboard saves your entries as comments on the GitHub issues. You can also type these comments on GitHub yourself:</p>
           <table class="data cmds"><tbody>
+            <tr><td><code>/approve</code> or <code>/revise</code></td><td>Your review decision for the submission (assessing teacher or coordinator). Shown as <em>Approved</em> / <em>Needs revision</em> on the dashboard and in the PDF reports.</td></tr>
             <tr><td><code>/remark Good progress, add test cases.</code></td><td>Records a remark (multi-line allowed).</td></tr>
             <tr><td><code>/score 8</code> or <code>/score 4/5</code></td><td>Optional rating of the report; can be on the line after <code>/remark</code>.</td></tr>
             <tr><td><pre class="code" style="margin:0">/marks week 5
@@ -984,7 +1004,7 @@
     const mp = marksProgress(groups);
     return {
       groups, students: groups.reduce((a, g) => a + g.members.length, 0),
-      awaiting: reports.filter((r) => !r.remarks.length).length,
+      awaiting: reports.filter((r) => !r.review).length,
       attention: reports.filter((r) => r.flags.some((x) => FLAG_TEXT[x] && FLAG_TEXT[x][0] === 'bad')).length,
       problems: (S.ds.markIssues || []).filter((x) => ids.has(x.groupId) || String(x.by).toLowerCase() === f.key).length,
       mp,
@@ -995,7 +1015,7 @@
     if (!S.idx.faculty.length) return '';
     const unassigned = S.ds.groups.filter((g) => !g.faculty);
     return `<section class="card"><div class="card-head"><h2>Faculty & assessment progress</h2><a class="small" href="#/faculty">Faculty dashboards →</a></div>
-      <div class="table-wrap"><table class="data"><thead><tr><th>Faculty</th><th>Groups</th><th class="num">Students</th><th class="num">Awaiting remarks</th><th class="num">Marks entered</th><th class="num">Marking problems</th></tr></thead><tbody>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Faculty</th><th>Groups</th><th class="num">Students</th><th class="num">Awaiting review</th><th class="num">Marks entered</th><th class="num">Marking problems</th></tr></thead><tbody>
       ${S.idx.faculty.map((f) => {
         const s = facultyStats(f);
         return `<tr class="clickable" data-href="${facultyHref(f)}"><td><strong>${esc(f.name)}</strong>${f.placeholder ? ' <span class="chip warn">set GitHub username</span>' : `<div class="muted small">${esc(f.github)}</div>`}</td>
@@ -1016,7 +1036,7 @@
         return `<a class="card fac-card" href="${facultyHref(f)}"><div style="display:flex;gap:10px;align-items:center">${avatar(f.name)}<div><h3 style="margin:0">${esc(f.name)}</h3>
           <div class="muted small ${f.placeholder ? 'placeholder' : ''}">${f.placeholder ? '⚠ GitHub username not set' : esc(f.github)}</div></div></div>
           <div class="chips">${f.groups.map((id) => `<span class="gid" style="${S.idx.groups.has(id) ? '' : 'opacity:.45'}" title="${S.idx.groups.has(id) ? '' : 'Not registered yet'}">${esc(id)}</span>`).join('')}</div>
-          <div class="stats"><div><b>${s.students}</b>students</div><div><b>${s.awaiting}</b>awaiting remark</div><div><b>${s.mp.need ? pct(s.mp.have, s.mp.need) + '%' : '—'}</b>marks entered</div></div></a>`;
+          <div class="stats"><div><b>${s.students}</b>students</div><div><b>${s.awaiting}</b>awaiting review</div><div><b>${s.mp.need ? pct(s.mp.have, s.mp.need) + '%' : '—'}</b>marks entered</div></div></a>`;
       }).join('') || '<div class="card empty">No faculty configured. Add them to <code>config.json</code>.</div>'}</div>
       ${S.idx.coordinators.length ? `<p class="muted small section">Coordinators (can mark any group): ${S.idx.coordinators.map(esc).join(', ')}</p>` : ''}`;
   }
@@ -1026,7 +1046,7 @@
     if (!f) return notFound('Faculty not found.');
     const s = facultyStats(f);
     const ids = new Set(s.groups.map((g) => g.id));
-    const pending = canonical(S.ds.reports).filter((r) => ids.has(r.groupId) && !r.remarks.length).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    const pending = canonical(S.ds.reports).filter((r) => ids.has(r.groupId) && !r.review).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     const problems = (S.ds.markIssues || []).filter((x) => ids.has(x.groupId) || String(x.by).toLowerCase() === f.key);
     const pd = pastDueWeeks();
     const suggestWeek = (g) => pd.find((w) => g.members.some((m) => !studentMarks(memberKey(m)).has(w))) || pd[pd.length - 1] || 1;
@@ -1037,7 +1057,7 @@
       <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
         <div class="kpi"><div class="label">Groups / students</div><div class="value">${s.groups.length} / ${s.students}</div></div>
         <div class="kpi"><div class="label">Marks entered</div><div class="value">${s.mp.need ? pct(s.mp.have, s.mp.need) + '%' : '—'}</div><div class="sub">${s.mp.have} of ${s.mp.need} student-weeks due</div></div>
-        <div class="kpi"><div class="label">Reports awaiting remark</div><div class="value">${s.awaiting}</div></div>
+        <div class="kpi"><div class="label">Submissions awaiting review</div><div class="value">${s.awaiting}</div></div>
         <div class="kpi"><div class="label">Marking problems</div><div class="value">${problems.length}</div><div class="sub">${problems.length ? 'see below' : 'none'}</div></div>
       </section>
       ${problems.length ? `<section class="card"><div class="card-head"><h2>Marking problems</h2><span class="muted small">These marks were not recorded — fix the comment on GitHub (edit it) and they will be picked up.</span></div>${markIssuesList(problems)}</section>` : ''}
@@ -1045,10 +1065,10 @@
           <div class="actions">${canAssessGroup(g) ? `<button class="btn primary sm" data-marks="${esc(g.id)}" data-week="${suggestWeek(g)}">✎ Enter marks · week ${suggestWeek(g)}</button>` : ''}</div></div>
           <p class="muted small" style="margin-top:-6px">Click a week number to enter or change that week's marks. Out of ${maxWeek()} per week; total out of ${maxTotal()}, final scaled to ${finalOutOf()}.</p>
           ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: canAssessGroup(g) ? g : null })}</section>`).join('') || `<div class="card empty"><h3>No assigned groups have registered yet</h3><p>Assigned group numbers: ${f.groups.map(esc).join(', ') || 'none'}</p></div>`}
-      <section class="card"><div class="card-head"><h2>Reports awaiting your remarks</h2><span class="muted small">${pending.length}</span></div>
+      <section class="card"><div class="card-head"><h2>Submissions awaiting your review</h2><span class="muted small">${pending.length}</span></div>
         ${pending.length ? `<div class="table-wrap"><table class="data"><tbody>${pending.slice(0, 40).map((r) => `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td>Week ${esc(r.week)}</td>
-          <td>${r.type === 'weekly' ? 'Group report' : esc(r.studentName || r.author)}</td><td>${rel(r.createdAt)}</td><td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
-          <td class="nowrap">${me() ? `<button class="btn sm" data-remark="${esc(r.issue)}">✎ Add remark</button>` : ''}</td></tr>`).join('')}</tbody></table></div>${pending.length > 40 ? `<p class="small muted"><a href="#/review">See all in the review queue</a></p>` : ''}` : '<p class="muted">All caught up 🎉</p>'}</section>`;
+          <td>${r.type === 'weekly' ? 'Group report' : `Individual task — ${esc(r.studentName || r.author)}`}</td><td>${rel(r.createdAt)}</td><td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
+          <td class="nowrap">${reviewButton(r)}</td></tr>`).join('')}</tbody></table></div>${pending.length > 40 ? `<p class="small muted"><a href="#/review">See all in the review queue</a></p>` : ''}` : '<p class="muted">All caught up 🎉</p>'}</section>`;
   }
 
   function markIssuesList(list) {
@@ -1235,39 +1255,73 @@
   }
 
   // ------------------------------------------------------------ remarks --
+  /** Teacher review: decision (approve / needs revision), remark, marks (individual task) or report score. */
   function openRemark(issue) {
     const r = S.idx.byIssue.get(Number(issue));
     if (!r) return;
     if (!me()) { openSignin(() => openRemark(issue)); return; }
+    const g = S.idx.groups.get(r.groupId);
+    const assess = canAssessGroup(g);
+    const indiv = r.type === 'individual';
     const dlg = $('#remark-dialog');
-    $('#remark-target').textContent = `${r.groupId} · Week ${r.week} · ${r.type === 'weekly' ? 'Weekly group report' : 'Individual report — ' + (r.studentName || r.author)} (#${r.issue})`;
+    $('#remark-title').textContent = assess ? (indiv ? 'Review individual task' : 'Review group report') : 'Add remark';
+    $('#remark-target').textContent = `${r.groupId} · Week ${r.week} · ${indiv ? 'Individual task — ' + (r.studentName || r.author) : 'Weekly group report'} (#${r.issue})`;
+    $('#review-decision').hidden = !assess;
+    $$('#review-decision input').forEach((i) => { i.checked = i.value === (r.review ? '' : 'approved'); });
+    if (r.review) $$('#review-decision input').find((i) => i.value === '').checked = true;
+    const showMarks = assess && indiv;
+    $('#review-marks-row').hidden = !showMarks;
+    $('#review-marks').max = String(maxWeek());
+    $('#review-marks-label').textContent = `Marks for week ${r.week} (out of ${maxWeek()})`;
+    const cur = showMarks ? marksFor(r) : null;
+    $('#review-marks').value = cur ? fmtNum(cur.value) : '';
+    $('#remark-score').hidden = indiv;
+    $('#remark-score-label').hidden = indiv;
     $('#remark-text').value = '';
     $('#remark-score').value = '';
-    const preview = () => {
+    const decision = () => (assess ? ($$('#review-decision input').find((i) => i.checked) || {}).value || '' : '');
+    const body = () => {
+      const lines = [];
+      const d = decision();
+      if (d) lines.push(d === 'approved' ? '/approve' : '/revise');
+      if (showMarks && $('#review-marks').value !== '') lines.push(`/marks ${$('#review-marks').value}`);
+      if (!indiv && $('#remark-score').value) lines.push(`/score ${$('#remark-score').value}`);
       const t = $('#remark-text').value.trim();
-      const sc = $('#remark-score').value;
-      $('#remark-preview').textContent = `/remark ${t}${sc ? `\n/score ${sc}` : ''}`;
+      if (t) lines.push(`/remark ${t}`);
+      return lines.join('\n');
     };
+    const preview = () => { $('#remark-preview').textContent = body() || '(nothing to save yet)'; };
     preview();
-    $('#remark-hint').textContent = `Saved as a comment on the GitHub issue as ${me().login}${me().demo ? ' (demo — not saved)' : ''}. Students are notified by GitHub.`;
+    $('#remark-hint').textContent = `Saved as a comment on the GitHub issue as ${me().login}${me().demo ? ' (demo — not saved)' : ''}. The student is notified by GitHub.`;
     $('#remark-text').oninput = preview;
     $('#remark-score').onchange = preview;
+    $('#review-marks').oninput = preview;
+    $$('#review-decision input').forEach((i) => { i.onchange = preview; });
     $('#remark-cancel').onclick = () => dlg.close();
     $('#remark-form').onsubmit = async (e) => {
       e.preventDefault();
-      if (!$('#remark-text').value.trim() && !$('#remark-score').value) { $('#remark-text').focus(); return; }
+      const d = decision();
+      const text = $('#remark-text').value.trim();
+      if (d === 'revise' && !text) { $('#remark-text').focus(); toast('Please tell the student what to revise.'); return; }
+      const mv = $('#review-marks').value;
+      if (showMarks && mv !== '' && !(Number(mv) >= 0 && Number(mv) <= maxWeek())) { $('#review-marks').focus(); toast(`Marks must be between 0 and ${maxWeek()}`); return; }
+      if (!body()) { $('#remark-text').focus(); toast('Choose a decision or write a remark.'); return; }
       const go = $('#remark-go');
       go.disabled = true;
-      go.textContent = 'Posting…';
+      go.textContent = 'Saving…';
       try {
-        await postComment(r.issue, $('#remark-preview').textContent);
+        await postComment(r.issue, body());
+        if (showMarks && mv !== '') {
+          const m = g && g.members.find((x) => x.github && x.github.toLowerCase() === r.author.toLowerCase());
+          if (m) S.pending.set(`${memberKey(m)}|${r.week}`, Number(mv));
+        }
         dlg.close();
-        toast(me() && me().demo ? 'Demo mode — remark not saved.' : 'Remark posted ✓ It appears on the dashboard in about a minute.');
+        toast(me() && me().demo ? 'Demo mode — review not saved.' : 'Review saved ✓ The dashboard updates in about a minute.');
         watchForUpdate();
-      } catch (ex) { toast(ex.message); } finally { go.disabled = false; go.textContent = 'Post remark'; }
+      } catch (ex) { toast(ex.message); } finally { go.disabled = false; go.textContent = 'Save review'; }
     };
     dlg.showModal();
-    $('#remark-text').focus();
+    (assess ? $('#review-decision input') : $('#remark-text')).focus();
   }
 
   // ------------------------------------------------------------- router --

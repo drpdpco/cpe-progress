@@ -32,11 +32,13 @@ and the full history (including edits) is kept by GitHub.
 
 1. **Register your group once** — *Issues → New issue → Register project group*: group number, title,
    repository URL and every member as `Roll number | Full name | GitHub username`.
-2. **Every week**, one member submits the **Weekly group report** and every member submits an
-   **Individual report** from their own GitHub account. The dashboard's *Submit report* page pre-fills the forms.
+2. **Every week**, any member submits the **Weekly group report**, and **every student** submits their own
+   **Individual task submission** from their own GitHub account. The dashboard's *Submit* page pre-fills the forms.
 3. Put the commit SHAs from your project repo in **Git commit IDs** (`git log --oneline`).
 4. Within a couple of minutes a bot comments with the checks (✅ commit found, ⚠️ late, …).
    **Edit the issue** to fix mistakes — never open a duplicate.
+5. The assessing teacher reviews every submission — **Approved** or **Needs revision** — with remarks and marks.
+   If revision is needed, edit the issue; the teacher reviews it again.
 
 ## For faculty
 
@@ -71,6 +73,7 @@ Commands you can also type directly as comments:
 |---|---|
 | <pre>/marks week 5<br>22CE001: 8<br>22CE002: 7.5</pre> | Weekly marks per student (roll number or GitHub username). Post on the group's weekly report, or on its registration issue if the group missed the week. The latest entry for a student/week wins. |
 | `/marks 8` on an individual report | Marks for that student for that week. |
+| `/approve` or `/revise` | Review decision (assessing teacher or coordinator only): *Approved* / *Needs revision*. The dashboard's **✎ Review** button writes this together with the remark and, for individual tasks, the week's marks. |
 | `/remark Good progress, add unit tests.` | Records a remark (multi-line allowed). Students are notified by GitHub. |
 | `/score 8` or `/score 4/5` | Optional rating of the report; can go on the line after `/remark`. |
 | Close as **not planned** or add label `excluded` | Removes spam/duplicates from the dashboard. |
