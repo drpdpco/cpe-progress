@@ -40,7 +40,7 @@ body:
     attributes:
       label: Report date
       description: Format YYYY-MM-DD
-      placeholder: "2027-01-22"
+      placeholder: "2026-12-21"
     validations:
       required: true
   - type: textarea
