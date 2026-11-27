@@ -1,4 +1,4 @@
-# CPE Capstone Progress Tracker
+# CPE Capstone Progress Tracker (drpdpco/cpe-progress)
 
 Weekly progress reporting **on GitHub** for 6th-semester Computer Engineering capstone projects.
 
@@ -7,8 +7,8 @@ Weekly progress reporting **on GitHub** for 6th-semester Computer Engineering ca
 - **Faculty** add remarks (and optional scores) as GitHub comments.
 - A **GitHub Action** verifies every commit ID against the group's repository, flags late or invalid reports, and rebuilds a **live dashboard** on GitHub Pages.
 
-**Dashboard:** https://profrhrathod.github.io/cpe-capstone-progress/
-**Demo with sample data:** https://profrhrathod.github.io/cpe-capstone-progress/?demo
+**Dashboard:** https://drpdpco.github.io/cpe-progress/
+**Demo with sample data:** https://drpdpco.github.io/cpe-progress/?demo
 
 ---
 

@@ -1,5 +1,5 @@
 {
-  "name": "cpe-capstone-progress",
+  "name": "cpe-progress",
   "version": "1.0.0",
   "private": true,
   "description": "Weekly capstone progress reporting on GitHub — group & individual reports, verified Git commit IDs, faculty remarks and a live dashboard.",

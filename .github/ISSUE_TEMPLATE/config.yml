@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: 📊 Progress dashboard
-    url: https://profrhrathod.github.io/cpe-capstone-progress/
+    url: https://drpdpco.github.io/cpe-progress/
     about: View all groups, weekly reports, verified commits and faculty remarks.
   - name: 📘 How to submit (student & faculty guide)
-    url: https://profrhrathod.github.io/cpe-capstone-progress/#/help
+    url: https://drpdpco.github.io/cpe-progress/#/help
     about: Step-by-step instructions for students and faculty.

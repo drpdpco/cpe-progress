@@ -18,7 +18,7 @@ class GitHub {
           Authorization: `Bearer ${this.token}`,
           Accept: 'application/vnd.github+json',
           'X-GitHub-Api-Version': '2022-11-28',
-          'User-Agent': 'cpe-capstone-progress',
+          'User-Agent': 'cpe-progress',
           ...(body ? { 'Content-Type': 'application/json' } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,

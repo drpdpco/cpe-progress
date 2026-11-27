@@ -7,7 +7,7 @@
   "totalWeeks": 15,
   "graceDays": 2,
   "timezone": "+05:30",
-  "faculty": ["profrhrathod"],
+  "faculty": ["drpdpco", "profrhrathod"],
   "milestones": [
     "Problem Identification & Literature Survey",
     "Requirement Analysis (SRS)",
