@@ -53,6 +53,10 @@ jobs:
         run: |
           gh release view progress-reports >/dev/null 2>&1 || gh release create progress-reports --title "Progress reports (PDF)" --notes "PDF progress reports generated automatically every night by the tracker. Download them from the dashboard's Reports page." --latest=false
           gh release upload progress-reports pdf-out/* --clobber
+          # drop PDFs that no longer correspond to a group/student (e.g. excluded registrations)
+          for a in $(gh release view progress-reports --json assets --jq '.assets[].name'); do
+            [ -f "pdf-out/$a" ] || gh release delete-asset progress-reports "$a" -y
+          done
       - name: List PDF reports on the dashboard
         run: node scripts/reports-manifest.js --data _site/data.json
         env:
