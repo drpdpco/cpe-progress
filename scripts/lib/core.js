@@ -1,0 +1,503 @@
+'use strict';
+/**
+ * Core, dependency-free logic shared by the sync job, the sample-data
+ * generator and the tests. Everything in here is pure (no network, no fs).
+ */
+const crypto = require('node:crypto');
+
+const DEFAULT_BOT = 'github-actions[bot]';
+const BOT_MARKER = '<!-- cpe-bot -->';
+const DATA_RE = /<!--\s*cpe-data:([A-Za-z0-9+/=]+)\s*-->/;
+const DAY = 864e5;
+
+const TYPE_LABELS = {
+  registration: 'group-registration',
+  weekly: 'weekly-report',
+  individual: 'individual-report',
+};
+const MANAGED_LABELS = ['verified', 'needs-attention', 'reviewed', 'late'];
+const EXCLUDE_LABELS = ['excluded', 'invalid', 'spam'];
+const ATTENTION_FLAGS = ['unknown-group', 'not-member', 'invalid-week', 'invalid-date', 'no-commits', 'commit-invalid'];
+
+/** Field labels exactly as written in .github/ISSUE_TEMPLATE/*.yml */
+const FORM_LABELS = {
+  registration: ['Group number', 'Project title', 'Project domain', 'Division', 'Project guide',
+    'GitHub repository URL', 'Group members', 'Project abstract'],
+  weekly: ['Group number', 'Week number', 'Report date', 'Activities completed', 'Milestone achieved',
+    'Milestone details', 'Git commit IDs', 'Plan for next week', 'Challenges faced', 'Declaration'],
+  individual: ['Group number', 'Student name', 'Roll number', 'Week number', 'Report date', 'Tasks completed',
+    'Module or contribution area', 'Git commit IDs', 'Hours spent', 'Plan for next week', 'Challenges faced'],
+};
+
+// ---------------------------------------------------------------- parsing --
+
+function slug(label) {
+  return String(label).toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+}
+
+/** Parse the markdown body GitHub renders for an issue form. Only known headings count. */
+function parseIssueForm(body, labels) {
+  const text = String(body || '').replace(/\r\n/g, '\n');
+  const wanted = new Map(labels.map((l) => [l.toLowerCase(), slug(l)]));
+  const re = /^###[ \t]+(.+?)[ \t]*$/gm;
+  const heads = [];
+  let m;
+  while ((m = re.exec(text))) {
+    const key = wanted.get(m[1].toLowerCase());
+    if (key) heads.push({ key, start: m.index, end: re.lastIndex });
+  }
+  const out = {};
+  heads.forEach((h, i) => {
+    const next = i + 1 < heads.length ? heads[i + 1].start : text.length;
+    let v = text.slice(h.end, next).trim();
+    if (/^_no response_$/i.test(v)) v = '';
+    if (!(h.key in out)) out[h.key] = v;
+  });
+  return out;
+}
+
+/** Inverse of parseIssueForm — used by the sample generator and tests. */
+function renderFormBody(labels, values) {
+  return labels.map((l) => {
+    const v = values[slug(l)];
+    return `### ${l}\n\n${v === undefined || v === null || v === '' ? '_No response_' : v}`;
+  }).join('\n\n');
+}
+
+function normalizeGroupId(v) {
+  if (!v) return '';
+  const s = String(v).trim();
+  const d = s.match(/\d+/);
+  if (d) return 'G' + String(parseInt(d[0], 10)).padStart(2, '0');
+  return s.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20);
+}
+
+const GH_USER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+/** "Roll | Name | GitHub" per line; tolerant of commas, tabs, bullets, tables, @handles and URLs. */
+function parseMembers(text) {
+  const members = [];
+  for (let line of String(text || '').replace(/\r\n/g, '\n').split('\n')) {
+    line = line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').trim();
+    if (!line || /^\|?\s*:?-{3,}/.test(line)) continue;
+    if (/roll/i.test(line) && /name/i.test(line) && /git/i.test(line)) continue; // header row
+    const parts = line.split(/\s*[|,\t]\s*/).map((s) => s.trim()).filter(Boolean);
+    if (!parts.length) continue;
+    let github = '';
+    const rest = [];
+    for (const p of parts) {
+      const gh = p.match(/^(?:https?:\/\/(?:www\.)?github\.com\/|@)([A-Za-z0-9-]{1,39})\/?$/i);
+      if (gh && !github) github = gh[1];
+      else rest.push(p);
+    }
+    if (!github && rest.length >= 3 && GH_USER.test(rest[rest.length - 1])) github = rest.pop();
+    let roll = '';
+    let name = '';
+    for (const p of rest) {
+      if (!roll && /\d/.test(p) && !/\s/.test(p)) roll = p;
+      else if (!name) name = p;
+    }
+    if (!name && !roll && !github) continue;
+    members.push({ roll, name: name || github || roll, github });
+  }
+  return members;
+}
+
+function parseCommits(text) {
+  const seen = new Set();
+  const out = [];
+  for (const m of String(text || '').matchAll(/\b[0-9a-f]{7,40}\b/gi)) {
+    const sha = m[0].toLowerCase();
+    if (!seen.has(sha)) { seen.add(sha); out.push(sha); }
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+function isoDate(y, mo, d) {
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return dt.toISOString().slice(0, 10);
+}
+
+/** Accepts YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY, DD.MM.YYYY */
+function parseDate(v) {
+  if (!v) return null;
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (m) return isoDate(+m[1], +m[2], +m[3]);
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+  if (m) return isoDate(+m[3], +m[2], +m[1]);
+  return null;
+}
+
+function parseRepo(v) {
+  if (!v) return null;
+  const s = String(v).trim();
+  let m = s.match(/github\.com[/:]([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]+?)(?:\.git)?(?:[/#?]|$)/i);
+  if (!m) m = s.match(/^([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]+?)(?:\.git)?$/);
+  if (!m) return null;
+  const fullName = `${m[1]}/${m[2]}`;
+  return { owner: m[1], name: m[2], fullName, url: `https://github.com/${fullName}` };
+}
+
+function parseNumber(v) {
+  const m = String(v || '').match(/\d+(?:\.\d+)?/);
+  return m ? Number(m[0]) : null;
+}
+
+/** `/remark <text>` (multi-line) and/or `/score 8` or `/score 8/10` */
+function parseFacultyCommand(body) {
+  const text = String(body || '').replace(/\r\n/g, '\n');
+  const rm = text.match(/^[ \t]*\/remarks?\b[ \t]*([\s\S]*)$/im);
+  const sc = text.match(/^[ \t]*\/score[ \t]+(\d+(?:\.\d+)?)(?:[ \t]*\/[ \t]*(\d+))?/im);
+  if (!rm && !sc) return null;
+  const remark = rm ? rm[1].replace(/^[ \t]*\/score\b.*$/gim, '').trim() : '';
+  return {
+    text: remark,
+    score: sc ? Number(sc[1]) : null,
+    outOf: sc && sc[2] ? Number(sc[2]) : (sc ? 10 : null),
+  };
+}
+
+function classifyIssue(issue) {
+  const labels = labelNames(issue);
+  for (const [k, v] of Object.entries(TYPE_LABELS)) if (labels.includes(v)) return k;
+  const t = String(issue.title || '').toLowerCase();
+  if (/^\s*\[(group\s+)?registration\]/.test(t)) return 'registration';
+  if (/^\s*\[weekly/.test(t)) return 'weekly';
+  if (/^\s*\[individual/.test(t)) return 'individual';
+  return null;
+}
+
+function labelNames(issue) {
+  return (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || '').toLowerCase());
+}
+
+function isExcluded(issue) {
+  if (issue.state_reason === 'not_planned') return true;
+  const labels = labelNames(issue);
+  return EXCLUDE_LABELS.some((l) => labels.includes(l));
+}
+
+// ------------------------------------------------------------------ dates --
+
+function weekDueDate(config, week) {
+  const start = Date.parse(`${config.semesterStart}T00:00:00Z`);
+  return new Date(start + (7 * week - 1 + (config.graceDays || 0)) * DAY).toISOString().slice(0, 10);
+}
+
+function weekRange(config, week) {
+  const start = Date.parse(`${config.semesterStart}T00:00:00Z`);
+  return {
+    start: new Date(start + 7 * (week - 1) * DAY).toISOString().slice(0, 10),
+    end: new Date(start + (7 * week - 1) * DAY).toISOString().slice(0, 10),
+  };
+}
+
+function isLate(createdAt, dueDate, tz) {
+  return Date.parse(createdAt) > Date.parse(`${dueDate}T23:59:59${tz || 'Z'}`);
+}
+
+function currentWeek(config, now = new Date()) {
+  const start = Date.parse(`${config.semesterStart}T00:00:00${config.timezone || 'Z'}`);
+  if (Number.isNaN(start)) return 0;
+  const diff = now.getTime() - start;
+  if (diff < 0) return 0;
+  return Math.min(config.totalWeeks, Math.floor(diff / (7 * DAY)) + 1);
+}
+
+// ------------------------------------------------------------ bot comment --
+
+function encodeData(obj) {
+  return Buffer.from(JSON.stringify(obj), 'utf8').toString('base64');
+}
+
+function decodeData(body) {
+  const m = String(body || '').match(DATA_RE);
+  if (!m) return null;
+  try { return JSON.parse(Buffer.from(m[1], 'base64').toString('utf8')); } catch { return null; }
+}
+
+/** Only trust bot comments written by the real bot account — anyone can paste the marker. */
+function findBotComment(comments, botLogin = DEFAULT_BOT) {
+  let found = null;
+  for (const c of comments) {
+    if (c.user && c.user.login === botLogin && String(c.body || '').includes(BOT_MARKER)) found = c;
+  }
+  return found;
+}
+
+function isFaculty(comment, config) {
+  const login = String(comment.user && comment.user.login || '').toLowerCase();
+  const fac = (config.faculty || []).map((s) => String(s).toLowerCase());
+  return fac.includes(login) || comment.author_association === 'OWNER';
+}
+
+function extractRemarks(comments, config, botLogin = DEFAULT_BOT) {
+  const out = [];
+  for (const c of comments) {
+    if (!c.user || c.user.login === botLogin) continue;
+    if (!isFaculty(c, config)) continue;
+    const cmd = parseFacultyCommand(c.body);
+    if (!cmd) continue;
+    out.push({
+      by: c.user.login, at: c.created_at, updatedAt: c.updated_at || c.created_at,
+      text: cmd.text, score: cmd.score, outOf: cmd.outOf, url: c.html_url || null,
+    });
+  }
+  return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+function md(s) {
+  // neutralise table pipes, mentions and code fences in user-provided text
+  return String(s || '').replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|').replace(/`/g, "'").replace(/@/g, '@\u200b').slice(0, 140);
+}
+
+const FLAG_TEXT = {
+  'unknown-group': 'Group number is not registered',
+  'not-member': 'Submitted by someone not listed as a group member',
+  'invalid-week': 'Week number is outside the semester range',
+  'invalid-date': 'Report date could not be read (use YYYY-MM-DD)',
+  'no-commits': 'No Git commit ID was provided',
+  'commit-invalid': 'One or more commit IDs were not found in the repository',
+  late: 'Submitted after the due date',
+  duplicate: 'Superseded by a newer submission for the same week',
+};
+
+function renderBotComment(report, group, v, config) {
+  const ok = '✅';
+  const warn = '⚠️';
+  const kind = report.type === 'weekly' ? 'Weekly group report' : 'Individual progress report';
+  const rows = [];
+  rows.push(['Registered group', group ? `${ok} ${md(group.id)} — ${md(group.title)}` : `${warn} ${md(report.groupId || '(blank)')} is not registered`]);
+  rows.push(['Submitted by group member', report.flags.includes('not-member')
+    ? `${warn} \`${md(report.author)}\` is not listed in ${md(report.groupId)}` : `${ok} \`${md(report.author)}\``]);
+  if (report.flags.includes('invalid-week')) rows.push(['Week', `${warn} "${md(report.week)}" is not between 1 and ${config.totalWeeks}`]);
+  else rows.push(['Week / due date', `${report.late ? warn : ok} Week ${report.week} · due ${report.dueDate} · ${report.late ? '**late**' : 'on time'}`]);
+  rows.push(['Report date', report.date ? `${ok} ${report.date}` : `${warn} could not read "${md(report.rawDate)}"`]);
+  if (!v.repo) rows.push(['Repository', `${warn} group has no valid repository URL`]);
+  else if (v.repoStatus !== 'ok') rows.push(['Repository', `${warn} \`${md(v.repo)}\` is not accessible (private or missing) — commits cannot be verified`]);
+  else rows.push(['Repository', `${ok} [${md(v.repo)}](https://github.com/${v.repo})`]);
+  if (!v.commits.length) rows.push(['Git commit IDs', `${warn} none provided`]);
+  for (const c of v.commits) {
+    const label = `Commit \`${c.input.slice(0, 12)}\``;
+    if (c.status === 'verified') rows.push([label, `${ok} [${md(c.message)}](${c.url}) — ${md(c.author)}, ${String(c.date).slice(0, 10)}`]);
+    else if (c.status === 'not-found') rows.push([label, `❌ not found in \`${md(v.repo)}\``]);
+    else rows.push([label, `${warn} could not be verified`]);
+  }
+  if (v.activity !== null && v.activity !== undefined) {
+    rows.push([report.type === 'weekly' ? 'Commits in repo (7 days up to report date)' : 'Your commits (7 days up to report date)',
+      `${v.activity >= 100 ? '100+' : v.activity}`]);
+  }
+  const table = ['| Check | Result |', '|---|---|', ...rows.map(([a, b]) => `| ${a} | ${b} |`)].join('\n');
+  return [
+    BOT_MARKER,
+    `### 🤖 Automated check — ${kind}`,
+    '',
+    table,
+    '',
+    '> **Faculty:** reply with `/remark <your feedback>` (optionally add a line `/score 8`) to record remarks on the dashboard.',
+    '> **Students:** to fix a mistake, edit this issue — the checks re-run automatically.',
+    '',
+    `<sub>Last checked ${v.checkedAt}</sub>`,
+    `<!-- cpe-data:${encodeData(v)} -->`,
+  ].join('\n');
+}
+
+// ------------------------------------------------------------- dataset ----
+
+function parseRegistration(issue) {
+  const f = parseIssueForm(issue.body, FORM_LABELS.registration);
+  return {
+    id: normalizeGroupId(f.group_number),
+    rawId: f.group_number || '',
+    issue: issue.number,
+    url: issue.html_url,
+    title: f.project_title || '(untitled project)',
+    domain: f.project_domain || '',
+    division: f.division || '',
+    guide: f.project_guide || '',
+    repo: parseRepo(f.github_repository_url),
+    repoInput: f.github_repository_url || '',
+    members: parseMembers(f.group_members),
+    abstract: f.project_abstract || '',
+    author: issue.user ? issue.user.login : '',
+    createdAt: issue.created_at,
+    updatedAt: issue.updated_at,
+    state: issue.state,
+    remarks: [],
+    flags: [],
+  };
+}
+
+function parseReport(issue, type) {
+  const f = parseIssueForm(issue.body, FORM_LABELS[type]);
+  const r = {
+    type,
+    issue: issue.number,
+    url: issue.html_url,
+    title: issue.title,
+    groupId: normalizeGroupId(f.group_number),
+    week: parseNumber(f.week_number),
+    rawDate: f.report_date || '',
+    date: parseDate(f.report_date),
+    commitIds: parseCommits(f.git_commit_ids),
+    nextPlan: f.plan_for_next_week || '',
+    challenges: f.challenges_faced || '',
+    author: issue.user ? issue.user.login : '',
+    createdAt: issue.created_at,
+    updatedAt: issue.updated_at,
+    state: issue.state,
+  };
+  if (r.week !== null) r.week = Math.trunc(r.week);
+  if (type === 'weekly') {
+    r.activities = f.activities_completed || '';
+    r.milestone = f.milestone_achieved || '';
+    r.milestoneDetails = f.milestone_details || '';
+    r.declared = /\[x\]/i.test(f.declaration || '');
+  } else {
+    r.activities = f.tasks_completed || '';
+    r.studentName = f.student_name || '';
+    r.roll = f.roll_number || '';
+    r.contribution = f.module_or_contribution_area || '';
+    r.hours = parseNumber(f.hours_spent);
+  }
+  return r;
+}
+
+function isMember(group, login) {
+  const l = String(login || '').toLowerCase();
+  if (!l) return false;
+  return group.members.some((m) => m.github && m.github.toLowerCase() === l) || group.author.toLowerCase() === l;
+}
+
+function verifyHash(r, g) {
+  const flags = r.flags.filter((f) => !['commit-invalid', 'duplicate'].includes(f)).sort().join(',');
+  const key = [r.type, r.groupId, r.week, r.date, r.author, r.commitIds.join(','), g && g.repo ? g.repo.fullName.toLowerCase() : '', flags].join('|');
+  return crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
+}
+
+function groupComments(comments) {
+  const map = new Map();
+  for (const c of comments) {
+    const n = c.issue_number || Number(String(c.issue_url || '').split('/').pop());
+    if (!map.has(n)) map.set(n, []);
+    map.get(n).push(c);
+  }
+  return map;
+}
+
+function buildDataset({ issues, comments = [], config, repo, now = new Date(), botLogin = DEFAULT_BOT, sample = false }) {
+  const byIssue = groupComments(comments);
+  const groups = [];
+  const groupMap = new Map();
+  const reports = [];
+  const rejected = [];
+  const sorted = issues.filter((i) => !i.pull_request).sort((a, b) => a.number - b.number);
+
+  for (const issue of sorted) {
+    const type = classifyIssue(issue);
+    if (!type || isExcluded(issue)) continue;
+    const cs = byIssue.get(issue.number) || [];
+    const remarks = extractRemarks(cs, config, botLogin);
+    if (type === 'registration') {
+      const g = parseRegistration(issue);
+      g.remarks = remarks;
+      if (!g.id) { rejected.push({ issue: issue.number, url: issue.html_url, title: issue.title, reason: 'Missing group number' }); continue; }
+      if (groupMap.has(g.id)) {
+        rejected.push({ issue: issue.number, url: issue.html_url, title: issue.title, reason: `Duplicate registration — ${g.id} is already registered in #${groupMap.get(g.id).issue}` });
+        continue;
+      }
+      if (!g.repo) g.flags.push('repo-invalid');
+      if (!g.members.length) g.flags.push('no-members');
+      groupMap.set(g.id, g);
+      groups.push(g);
+    } else {
+      const r = parseReport(issue, type);
+      r.remarks = remarks;
+      const bc = findBotComment(cs, botLogin);
+      r._bot = bc ? decodeData(bc.body) : null;
+      reports.push(r);
+    }
+  }
+
+  for (const r of reports) {
+    const g = groupMap.get(r.groupId);
+    r.groupTitle = g ? g.title : null;
+    r.flags = [];
+    if (!g) r.flags.push('unknown-group');
+    else if (!isMember(g, r.author)) r.flags.push('not-member');
+    if (!(r.week >= 1 && r.week <= config.totalWeeks)) { r.flags.push('invalid-week'); r.dueDate = null; r.late = false; }
+    else { r.dueDate = weekDueDate(config, r.week); r.late = isLate(r.createdAt, r.dueDate, config.timezone); if (r.late) r.flags.push('late'); }
+    if (!r.date) r.flags.push('invalid-date');
+    if (!r.commitIds.length) r.flags.push('no-commits');
+
+    r.verifyHash = verifyHash(r, g);
+    const bot = r._bot && r._bot.hash === r.verifyHash ? r._bot : null;
+    delete r._bot;
+    r.checked = !!bot;
+    const vmap = new Map(bot ? (bot.commits || []).map((c) => [c.input, c]) : []);
+    r.commits = r.commitIds.map((id) => vmap.get(id) || {
+      input: id, sha: id, short: id.slice(0, 7), status: 'pending', url: g && g.repo ? `${g.repo.url}/commit/${id}` : null,
+    });
+    r.activityCount = bot && typeof bot.activity === 'number' ? bot.activity : null;
+    r.verifiedAt = bot ? bot.checkedAt : null;
+    if (!r.commits.length) r.verification = 'none';
+    else if (!bot) r.verification = 'pending';
+    else if (r.commits.every((c) => c.status === 'verified')) r.verification = 'verified';
+    else if (r.commits.some((c) => c.status === 'not-found')) r.verification = 'failed';
+    else r.verification = 'unverifiable';
+    if (r.verification === 'failed') r.flags.push('commit-invalid');
+  }
+
+  // Duplicates: newest submission for the same group/week (or student/week) wins.
+  const keyOf = (r) => (r.type === 'weekly' ? `w|${r.groupId}|${r.week}` : `i|${r.groupId}|${r.author.toLowerCase()}|${r.week}`);
+  const latest = new Map();
+  for (const r of reports) {
+    const prev = latest.get(keyOf(r));
+    if (!prev || Date.parse(r.createdAt) >= Date.parse(prev.createdAt)) latest.set(keyOf(r), r);
+  }
+  for (const r of reports) {
+    const win = latest.get(keyOf(r));
+    r.duplicate = win !== r;
+    if (r.duplicate) { r.supersededBy = win.issue; r.flags.push('duplicate'); }
+  }
+
+  reports.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  groups.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+
+  return {
+    schema: 1,
+    generatedAt: now.toISOString(),
+    sample,
+    repo,
+    repoUrl: `https://github.com/${repo}`,
+    config,
+    currentWeek: currentWeek(config, now),
+    groups,
+    reports,
+    rejected,
+  };
+}
+
+function desiredLabels(item, kind) {
+  const set = new Set();
+  if (item.remarks && item.remarks.length) set.add('reviewed');
+  if (kind === 'group') {
+    if (item.flags.length) set.add('needs-attention');
+    return set;
+  }
+  if (item.flags.some((f) => ATTENTION_FLAGS.includes(f))) set.add('needs-attention');
+  else if (item.verification === 'verified') set.add('verified');
+  if (item.late) set.add('late');
+  return set;
+}
+
+module.exports = {
+  DEFAULT_BOT, BOT_MARKER, TYPE_LABELS, MANAGED_LABELS, EXCLUDE_LABELS, FORM_LABELS, FLAG_TEXT,
+  slug, parseIssueForm, renderFormBody, normalizeGroupId, parseMembers, parseCommits, parseDate, parseRepo,
+  parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, weekDueDate, weekRange, isLate,
+  currentWeek, encodeData, decodeData, findBotComment, isFaculty, extractRemarks, renderBotComment,
+  parseRegistration, parseReport, isMember, buildDataset, desiredLabels, groupComments,
+};

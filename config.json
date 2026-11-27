@@ -1,0 +1,23 @@
+{
+  "institute": "Department of Computer Engineering",
+  "courseName": "Capstone Project",
+  "semester": "VI",
+  "academicYear": "2026-27",
+  "semesterStart": "2027-01-04",
+  "totalWeeks": 15,
+  "graceDays": 2,
+  "timezone": "+05:30",
+  "faculty": ["profrhrathod"],
+  "milestones": [
+    "Problem Identification & Literature Survey",
+    "Requirement Analysis (SRS)",
+    "System Design (Architecture / UML)",
+    "UI/UX Design & Prototype",
+    "Module Implementation",
+    "Integration of Modules",
+    "Testing & Validation",
+    "Deployment",
+    "Documentation & Project Report",
+    "Final Presentation & Demo"
+  ]
+}

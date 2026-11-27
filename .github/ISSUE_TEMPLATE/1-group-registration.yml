@@ -1,0 +1,78 @@
+name: "🧑‍🤝‍🧑 Register project group"
+description: Register your capstone group ONCE at the start of the semester.
+title: "[Registration] G__ · Project title"
+labels: ["group-registration"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Register your group **once**. To change details later (members, repository, title) **edit this issue** — the dashboard updates automatically.
+  - type: input
+    id: group
+    attributes:
+      label: Group number
+      description: As allotted by the department, e.g. G05.
+      placeholder: G05
+    validations:
+      required: true
+  - type: input
+    id: title
+    attributes:
+      label: Project title
+      placeholder: Smart Attendance System using Face Recognition
+    validations:
+      required: true
+  - type: dropdown
+    id: domain
+    attributes:
+      label: Project domain
+      options:
+        - Web Application
+        - Mobile Application
+        - Artificial Intelligence / Machine Learning
+        - Computer Vision
+        - Natural Language Processing
+        - Data Science / Analytics
+        - Internet of Things
+        - Blockchain
+        - Cyber Security
+        - Cloud Computing
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: division
+    attributes:
+      label: Division
+      placeholder: A
+  - type: input
+    id: guide
+    attributes:
+      label: Project guide
+      description: Name of your faculty guide.
+    validations:
+      required: true
+  - type: input
+    id: repo
+    attributes:
+      label: GitHub repository URL
+      description: The repository where your group commits the project code. Keep it public (or give the department read access) so commit IDs can be verified.
+      placeholder: https://github.com/your-team/project-repo
+    validations:
+      required: true
+  - type: textarea
+    id: members
+    attributes:
+      label: Group members
+      description: "One member per line: **Roll number | Full name | GitHub username**. Only listed GitHub users can submit reports for this group."
+      placeholder: |
+        22CE001 | Aarav Patel | aaravpatel
+        22CE014 | Diya Shah | diyashah
+        22CE020 | Kabir Rao | kabirrao
+    validations:
+      required: true
+  - type: textarea
+    id: abstract
+    attributes:
+      label: Project abstract
+      description: 3–6 sentences describing the problem and your proposed solution.

@@ -1,0 +1,91 @@
+name: "📅 Weekly group progress report"
+description: One report per group per week — date, activities, milestone and Git commit IDs.
+title: "[Weekly] G__ · Week __"
+labels: ["weekly-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Submit **one report per week for your group**. Made a mistake? **Edit the issue** instead of opening a new one — the automated checks re-run.
+        A bot verifies every commit ID against your group's repository within a minute or two.
+  - type: input
+    id: group
+    attributes:
+      label: Group number
+      placeholder: G05
+    validations:
+      required: true
+  - type: input
+    id: week
+    attributes:
+      label: Week number
+      description: Semester week this report covers (1–15).
+      placeholder: "3"
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: Report date
+      description: Format YYYY-MM-DD
+      placeholder: "2027-01-22"
+    validations:
+      required: true
+  - type: textarea
+    id: activities
+    attributes:
+      label: Activities completed
+      description: What the group completed this week (one point per line).
+      placeholder: |
+        - Designed the database schema
+        - Implemented login and registration APIs
+    validations:
+      required: true
+  - type: dropdown
+    id: milestone
+    attributes:
+      label: Milestone achieved
+      options:
+        - No new milestone this week
+        - Problem Identification & Literature Survey
+        - Requirement Analysis (SRS)
+        - System Design (Architecture / UML)
+        - UI/UX Design & Prototype
+        - Module Implementation
+        - Integration of Modules
+        - Testing & Validation
+        - Deployment
+        - Documentation & Project Report
+        - Final Presentation & Demo
+    validations:
+      required: true
+  - type: textarea
+    id: milestone_details
+    attributes:
+      label: Milestone details
+      description: Evidence for the milestone (document link, demo, screenshots).
+  - type: textarea
+    id: commits
+    attributes:
+      label: Git commit IDs
+      description: Commit SHA(s) (7–40 characters) from your project repository for this week's work, one per line. Commit URLs also work. Find them with `git log --oneline`.
+      placeholder: |
+        a1b2c3d
+        9f8e7d6
+    validations:
+      required: true
+  - type: textarea
+    id: next_plan
+    attributes:
+      label: Plan for next week
+  - type: textarea
+    id: challenges
+    attributes:
+      label: Challenges faced
+  - type: checkboxes
+    id: declaration
+    attributes:
+      label: Declaration
+      options:
+        - label: This report was discussed and agreed upon by all group members.
+          required: true

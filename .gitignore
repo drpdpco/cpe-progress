@@ -1,0 +1,6 @@
+node_modules/
+web/data.json
+web/sample-data.json
+_site/
+.claude/
+.env

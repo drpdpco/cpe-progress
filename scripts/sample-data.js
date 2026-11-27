@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * Generates a realistic, clearly-labelled SAMPLE dataset for the dashboard's demo mode.
+ * It fabricates GitHub-shaped issues and comments and runs them through the exact same
+ * parser/builder as the real sync, so it doubles as an end-to-end test of the pipeline.
+ *
+ *   node scripts/sample-data.js [--out web/sample-data.json]
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const core = require('./lib/core');
+
+const outIdx = process.argv.indexOf('--out');
+const out = outIdx > -1 ? process.argv[outIdx + 1] : 'web/sample-data.json';
+const root = path.resolve(__dirname, '..');
+const baseConfig = JSON.parse(fs.readFileSync(path.join(root, 'config.json'), 'utf8'));
+
+let seed = 20260601;
+const rand = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const pick = (arr) => arr[Math.floor(rand() * arr.length)];
+const hex = (n) => Array.from({ length: n }, () => '0123456789abcdef'[Math.floor(rand() * 16)]).join('');
+const DAY = 864e5;
+
+const now = new Date();
+const startMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (8 * 7 + 3) * DAY;
+const config = { ...baseConfig, semesterStart: new Date(startMs).toISOString().slice(0, 10), faculty: ['prof-demo', 'dr-demo-guide'] };
+const curWeek = core.currentWeek(config, now);
+
+const FIRST = ['Aarav', 'Diya', 'Vivaan', 'Ananya', 'Aditya', 'Isha', 'Kabir', 'Meera', 'Arjun', 'Saanvi', 'Rohan', 'Kavya', 'Ishaan', 'Riya', 'Yash', 'Pooja', 'Om', 'Sneha', 'Harsh', 'Nidhi', 'Dev', 'Tanvi', 'Neel', 'Krisha', 'Parth', 'Jiya', 'Manav', 'Hetvi', 'Rudra', 'Aditi', 'Jay', 'Khushi'];
+const LAST = ['Patel', 'Shah', 'Mehta', 'Desai', 'Joshi', 'Trivedi', 'Pandya', 'Bhatt', 'Kulkarni', 'Iyer', 'Rao', 'Nair', 'Chauhan', 'Parmar', 'Solanki', 'Vyas'];
+const PROJECTS = [
+  ['Smart Attendance System using Face Recognition', 'Computer Vision'],
+  ['Crop Disease Detection from Leaf Images', 'Artificial Intelligence / Machine Learning'],
+  ['Blockchain-based Academic Certificate Verification', 'Blockchain'],
+  ['Campus Event Management Mobile App', 'Mobile Application'],
+  ['IoT-based Smart Parking System', 'Internet of Things'],
+  ['AI Chatbot for College Admission Queries', 'Natural Language Processing'],
+  ['Online Exam Proctoring with Anomaly Detection', 'Artificial Intelligence / Machine Learning'],
+  ['Hostel & Mess Management Web Portal', 'Web Application'],
+];
+const GUIDES = ['Prof. S. Kulkarni', 'Dr. A. Mehta', 'Prof. N. Joshi', 'Dr. P. Iyer'];
+const COMMIT_MSGS = ['Add login and registration pages', 'Set up project structure and CI', 'Implement REST API for reports', 'Fix validation bug in form', 'Add unit tests for core module',
+  'Integrate dataset preprocessing pipeline', 'Train baseline CNN model', 'Design database schema', 'Add dashboard charts', 'Refactor authentication middleware', 'Write SRS document draft',
+  'Add UML diagrams', 'Connect sensors to MQTT broker', 'Deploy to staging server', 'Improve model accuracy with augmentation', 'Update README and setup guide'];
+const ACTIVITY = [
+  ['Surveyed 12 research papers on the problem domain', 'Finalised problem statement with guide', 'Identified gaps in existing systems'],
+  ['Prepared Software Requirements Specification (SRS)', 'Listed functional and non-functional requirements', 'Conducted stakeholder interviews'],
+  ['Drew system architecture and data-flow diagrams', 'Created use-case, class and sequence diagrams', 'Designed database schema (ER diagram)'],
+  ['Built Figma wireframes for all screens', 'Reviewed prototype with guide and incorporated feedback'],
+  ['Implemented authentication module', 'Developed core processing module', 'Wrote REST APIs and connected front-end'],
+  ['Integrated front-end with back-end services', 'Resolved merge conflicts and module interface issues'],
+  ['Wrote unit and integration tests', 'Performed user acceptance testing with 15 students', 'Fixed 9 reported bugs'],
+  ['Deployed application on cloud server', 'Configured domain, HTTPS and CI/CD pipeline'],
+  ['Drafted project report chapters 1–4', 'Prepared plagiarism check and formatting'],
+  ['Prepared final presentation slides and demo video'],
+];
+const REMARKS = ['Good progress. Keep the commit history granular and meaningful.', 'Literature survey is thin — add at least 5 recent IEEE papers.',
+  'Well-structured SRS. Add measurable non-functional requirements.', 'Diagrams look good; correct the cardinality in the ER diagram.',
+  'Commit messages are vague. Follow the "verb + what" convention.', 'Excellent work this week. Demo the module in the next review.',
+  'Work distribution seems uneven — ensure every member commits code.', 'Please attach test results / screenshots in the next report.',
+  'Submitted late. Adhere to the weekly deadline.', 'Integration approach is sound. Plan for load testing.'];
+
+const issues = [];
+const comments = [];
+let num = 0;
+let cid = 1000;
+const at = (ms) => new Date(Math.min(ms, now.getTime() - 3600e3)).toISOString();
+const mkIssue = (type, title, values, login, createdMs) => {
+  num++;
+  const issue = {
+    number: num, title, html_url: null, state: 'open', state_reason: null,
+    labels: [{ name: core.TYPE_LABELS[type] }], user: { login },
+    body: core.renderFormBody(core.FORM_LABELS[type], values), created_at: at(createdMs), updated_at: at(createdMs),
+  };
+  issues.push(issue);
+  return issue;
+};
+const mkComment = (issue, login, body, ms, assoc = 'NONE') => comments.push({
+  id: cid++, issue_number: issue.number, user: { login }, author_association: assoc, body, created_at: at(ms), updated_at: at(ms), html_url: null,
+});
+
+const groups = PROJECTS.map(([title, domain], gi) => {
+  const id = `G${String(gi + 1).padStart(2, '0')}`;
+  const size = 3 + (gi % 2);
+  const members = Array.from({ length: size }, (_, k) => {
+    const first = FIRST[(gi * 4 + k) % FIRST.length];
+    const last = LAST[(gi * 3 + k * 5) % LAST.length];
+    return { roll: `22CE${String(gi * 4 + k + 1).padStart(3, '0')}`, name: `${first} ${last}`, github: `${first}-${last}`.toLowerCase() + '-demo' };
+  });
+  const owner = `${members[0].github}`;
+  const reg = mkIssue('registration', `[Registration] ${id} · ${title}`, {
+    group_number: id, project_title: title, project_domain: domain, division: gi < 4 ? 'A' : 'B', project_guide: GUIDES[gi % GUIDES.length],
+    github_repository_url: `https://github.com/${owner}/${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30)}`,
+    group_members: members.map((m) => `${m.roll} | ${m.name} | ${m.github}`).join('\n'),
+    project_abstract: `This project, "${title}", addresses a real problem faced by students and staff on campus. The team will design, implement and evaluate a working prototype, documenting each phase of the software development life cycle.`,
+  }, members[0].github, startMs + (gi % 3) * DAY + 10 * 3600e3);
+  return { id, title, members, reg, diligence: 0.72 + rand() * 0.26 };
+});
+mkComment(groups[0].reg, 'prof-demo', '/remark Project approved. Scope is appropriate for a 15-week capstone.', startMs + 4 * DAY, 'OWNER');
+mkComment(groups[4].reg, 'prof-demo', '/remark Approved. Procure the hardware (sensors, ESP32) before week 4.', startMs + 4 * DAY, 'OWNER');
+
+for (const g of groups) {
+  for (let w = 1; w <= curWeek; w++) {
+    const weekEnd = startMs + (7 * w - 1) * DAY;
+    const isCurrent = w === curWeek;
+    if (isCurrent && rand() < 0.5) continue; // current week: only some groups have submitted yet
+    if (!isCurrent && rand() > g.diligence + 0.08) continue; // missed week
+    const late = !isCurrent && rand() < 0.13;
+    const created = late ? weekEnd + (config.graceDays + 1 + Math.floor(rand() * 3)) * DAY + 5 * 3600e3 : weekEnd - Math.floor(rand() * 3) * DAY + 15 * 3600e3;
+    const mIdx = Math.min(config.milestones.length - 1, Math.floor((w - 1) * config.milestones.length / config.totalWeeks + rand() * 0.6));
+    const milestone = rand() < 0.75 ? config.milestones[mIdx] : 'No new milestone this week';
+    const shas = Array.from({ length: 1 + Math.floor(rand() * 3) }, () => hex(40));
+    const submitter = g.id === 'G03' && w === 4 ? 'outsider-demo' : pick(g.members).github;
+    const reportDate = new Date(Math.min(created, weekEnd)).toISOString().slice(0, 10);
+    const issue = mkIssue('weekly', `[Weekly] ${g.id} · Week ${w}`, {
+      group_number: g.id, week_number: String(w), report_date: reportDate,
+      activities_completed: ACTIVITY[mIdx].map((a) => `- ${a}`).join('\n'),
+      milestone_achieved: milestone,
+      milestone_details: milestone.startsWith('No') ? '' : `Completed "${milestone}" and reviewed it with the guide.`,
+      git_commit_ids: shas.map((s) => s.slice(0, rand() < 0.5 ? 7 : 40)).join('\n'),
+      plan_for_next_week: `- Continue with ${config.milestones[Math.min(mIdx + 1, config.milestones.length - 1)].toLowerCase()}`,
+      challenges_faced: rand() < 0.4 ? 'Coordinating schedules during internal exams.' : '',
+      declaration: '- [X] This report was discussed and agreed upon by all group members.',
+    }, submitter, created);
+    issue._shas = shas;
+    issue._bad = g.id === 'G06' && w === 2;
+    if (!isCurrent && rand() < 0.72) {
+      const text = late ? REMARKS[8] : pick(REMARKS);
+      const score = 6 + Math.floor(rand() * 5);
+      mkComment(issue, pick(config.faculty), `/remark ${text}\n/score ${score}`, created + (1 + Math.floor(rand() * 3)) * DAY, 'OWNER');
+    }
+    if (rand() < 0.15) mkComment(issue, pick(g.members).github, 'Updated the commit list as discussed in the review.', created + 2 * 3600e3, 'NONE');
+
+    for (const m of g.members) {
+      if (rand() > (isCurrent ? 0.4 : g.diligence - 0.05)) continue;
+      const icreated = created - Math.floor(rand() * 2) * DAY + Math.floor(rand() * 6) * 3600e3;
+      const ishas = Array.from({ length: 1 + Math.floor(rand() * 2) }, () => hex(40));
+      const ii = mkIssue('individual', `[Individual] ${g.id} · Week ${w} · ${m.name}`, {
+        group_number: g.id, student_name: m.name, roll_number: m.roll, week_number: String(w), report_date: new Date(Math.min(icreated, weekEnd)).toISOString().slice(0, 10),
+        tasks_completed: `- ${pick(ACTIVITY[mIdx])}\n- Reviewed teammates' pull requests`,
+        module_or_contribution_area: pick(['Front-end', 'Back-end API', 'Database', 'ML model', 'Testing', 'Documentation', 'Hardware / IoT']),
+        git_commit_ids: ishas.map((s) => s.slice(0, 7)).join(', '), hours_spent: String(4 + Math.floor(rand() * 10)),
+        plan_for_next_week: 'Complete pending tasks from the sprint board.', challenges_faced: '',
+      }, m.github, icreated);
+      ii._shas = ishas;
+      if (!isCurrent && rand() < 0.35) mkComment(ii, pick(config.faculty), `/remark ${pick(REMARKS)}`, icreated + 2 * DAY, 'OWNER');
+    }
+  }
+}
+
+// Pass 1: build to learn verify hashes; then fabricate bot verification comments; pass 2: final.
+const repo = process.env.GITHUB_REPOSITORY || 'sample/capstone-progress';
+const first = core.buildDataset({ issues, comments, config, repo, now });
+const issueMap = new Map(issues.map((i) => [i.number, i]));
+const gmap = new Map(first.groups.map((g) => [g.id, g]));
+for (const r of first.reports) {
+  const src = issueMap.get(r.issue);
+  const g = gmap.get(r.groupId);
+  const shaFor = (input) => (src._shas || []).find((s) => s.startsWith(input)) || input;
+  const v = {
+    hash: r.verifyHash, checkedAt: new Date(Date.parse(r.createdAt) + 60e3).toISOString(), repo: g && g.repo ? g.repo.fullName : null, repoStatus: g && g.repo ? 'ok' : 'none',
+    commits: r.commitIds.map((input, k) => (src._bad && k === 0
+      ? { input, sha: input, short: input.slice(0, 7), status: 'not-found', url: null }
+      : { input, sha: shaFor(input), short: input.slice(0, 7), status: 'verified', message: pick(COMMIT_MSGS), author: r.studentName || pick(g ? g.members : [{ name: 'Student' }]).name, date: r.createdAt, url: null })),
+    activity: r.type === 'weekly' ? 3 + Math.floor(rand() * 25) : 1 + Math.floor(rand() * 8),
+  };
+  mkComment(src, core.DEFAULT_BOT, core.renderBotComment(r, g, v, config), Date.parse(r.createdAt) + 60e3, 'NONE');
+}
+const ds = core.buildDataset({ issues, comments, config, repo, now, sample: true });
+for (const r of ds.reports) delete r.verifyHash;
+fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
+fs.writeFileSync(out, JSON.stringify(ds));
+console.log(`Sample data: ${ds.groups.length} groups, ${ds.reports.length} reports, current week ${ds.currentWeek} -> ${out}`);

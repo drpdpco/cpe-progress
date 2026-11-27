@@ -1,0 +1,76 @@
+name: "🧑‍💻 Individual student progress report"
+description: Each student's own weekly contribution — tasks, module, commits and hours.
+title: "[Individual] G__ · Week __ · Your name"
+labels: ["individual-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Submit from **your own GitHub account** (it must be listed in your group's registration). One report per student per week.
+  - type: input
+    id: group
+    attributes:
+      label: Group number
+      placeholder: G05
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Student name
+    validations:
+      required: true
+  - type: input
+    id: roll
+    attributes:
+      label: Roll number
+    validations:
+      required: true
+  - type: input
+    id: week
+    attributes:
+      label: Week number
+      placeholder: "3"
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: Report date
+      description: Format YYYY-MM-DD
+    validations:
+      required: true
+  - type: textarea
+    id: tasks
+    attributes:
+      label: Tasks completed
+      placeholder: |
+        - Built the attendance report screen
+        - Wrote unit tests for the API
+    validations:
+      required: true
+  - type: input
+    id: module
+    attributes:
+      label: Module or contribution area
+      placeholder: Front-end / Back-end / ML model / Testing / Documentation
+  - type: textarea
+    id: commits
+    attributes:
+      label: Git commit IDs
+      description: Your own commit SHA(s) for this week, one per line.
+    validations:
+      required: true
+  - type: input
+    id: hours
+    attributes:
+      label: Hours spent
+      placeholder: "8"
+  - type: textarea
+    id: next_plan
+    attributes:
+      label: Plan for next week
+  - type: textarea
+    id: challenges
+    attributes:
+      label: Challenges faced
