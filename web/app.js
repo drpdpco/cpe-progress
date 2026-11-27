@@ -1176,7 +1176,7 @@
     const finalDue = fmtDate(dueDate(c.totalWeeks));
     const status = !pr
       ? `<div class="callout warn">No PDF files have been generated yet. They are created automatically every night (00:00 IST). Meanwhile, use <strong>🖨 Print</strong> and choose <em>Save as PDF</em>.</div>`
-      : `<div class="callout ${pr.final ? '' : 'warn'}"><strong>${pr.final ? 'Final reports' : `Provisional reports — up to week ${esc(pr.week)}`}</strong> · generated ${fmtDateTime(pr.generatedAt)}.
+      : `<div class="callout ${pr.final ? '' : 'warn'}"><strong>${pr.final ? 'Final reports' : (pr.week ? `Provisional reports — up to week ${esc(pr.week)}` : 'Provisional reports — semester not started yet')}</strong> · generated ${fmtDateTime(pr.generatedAt)}.
           ${pr.final ? 'The semester is complete; these are the end-of-semester reports.' : `Reports are regenerated every night. The <strong>final</strong> reports are produced automatically after week ${c.totalWeeks} closes (${finalDue}).`}
           <a href="${esc(pr.releaseUrl)}" target="_blank" rel="noopener">All files on GitHub ↗</a></div>`;
     const pdfLink = (f) => (f && safeUrl(f.url) ? `<a href="${esc(f.url)}">📄 PDF</a> <span class="muted small">${Math.round(f.size / 1024)} KB</span>` : '<span class="muted">—</span>');

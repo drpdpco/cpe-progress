@@ -93,7 +93,7 @@
   function header(title) {
     const kind = D.semesterComplete
       ? '<span class="stamp final">Final report</span>'
-      : `<span class="stamp">Provisional — up to week ${D.currentWeek || 0} of ${cfg.totalWeeks}</span>`;
+      : `<span class="stamp">${D.currentWeek ? `Provisional — up to week ${D.currentWeek} of ${cfg.totalWeeks}` : 'Provisional — semester not started yet'}</span>`;
     return `<div class="head"><h1>${esc(cfg.institute)}</h1>
       <div class="sub">Semester ${esc(cfg.semester)} - ${esc(cfg.courseName)} · Academic Year ${esc(cfg.academicYear)}</div>
       <h2>${esc(title)}</h2>
@@ -241,7 +241,7 @@
       }
       doc.innerHTML = html || '<p class="loading">No data.</p>';
       document.title = title;
-      document.getElementById('tb-info').textContent = `${title}${D.semesterComplete ? ' · Final' : ` · Provisional (week ${D.currentWeek})`}`;
+      document.getElementById('tb-info').textContent = `${title}${D.semesterComplete ? ' · Final' : D.currentWeek ? ` · Provisional (week ${D.currentWeek})` : ' · Provisional'}`;
       document.getElementById('back').href = `./${DEMO ? '?demo' : ''}#/`;
       if (q.has('autoprint')) setTimeout(() => window.print(), 300);
     } catch (e) {
