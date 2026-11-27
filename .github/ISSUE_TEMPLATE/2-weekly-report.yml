@@ -8,6 +8,18 @@ body:
       value: |
         Submit **one report per week for your group**. Made a mistake? **Edit the issue** instead of opening a new one — the automated checks re-run.
         A bot verifies every commit ID against your group's repository within a minute or two.
+
+        **Project milestones**
+
+        | # | Milestone | Weeks |
+        |---|---|---|
+        | 1 | Problem identification & literature survey | 1–2 |
+        | 2 | Requirement analysis (SRS) | 2–3 |
+        | 3 | System design (architecture, UML, DB) | 3–4 |
+        | 4 | Implementation - Phase 1 (core modules) | 4–9 |
+        | 5 | Implementation - Phase 2 (integration) | 9–11 |
+        | 6 | Testing & bug fixing | 11–13 |
+        | 7 | Final report, documentation & demo | 13–15 |
   - type: input
     id: group
     attributes:
@@ -45,18 +57,16 @@ body:
     id: milestone
     attributes:
       label: Milestone achieved
+      description: Pick the milestone your group completed this week (planned weeks in brackets).
       options:
         - No new milestone this week
-        - Problem Identification & Literature Survey
-        - Requirement Analysis (SRS)
-        - System Design (Architecture / UML)
-        - UI/UX Design & Prototype
-        - Module Implementation
-        - Integration of Modules
-        - Testing & Validation
-        - Deployment
-        - Documentation & Project Report
-        - Final Presentation & Demo
+        - "Problem identification & literature survey (weeks 1–2)"
+        - "Requirement analysis (SRS) (weeks 2–3)"
+        - "System design (architecture, UML, DB) (weeks 3–4)"
+        - "Implementation - Phase 1 (core modules) (weeks 4–9)"
+        - "Implementation - Phase 2 (integration) (weeks 9–11)"
+        - "Testing & bug fixing (weeks 11–13)"
+        - "Final report, documentation & demo (weeks 13–15)"
     validations:
       required: true
   - type: textarea

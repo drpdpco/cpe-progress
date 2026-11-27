@@ -350,7 +350,12 @@
     return { start: new Date(s + 7 * (w - 1) * DAY).toISOString().slice(0, 10), end: new Date(end).toISOString().slice(0, 10) };
   }
   const dueDate = (w) => new Date(Date.parse(`${weekRange(w).end}T00:00:00Z`) + (cfg().graceDays || 0) * DAY).toISOString().slice(0, 10);
-  const milestones = () => (cfg().milestones || []).map((m) => (typeof m === 'string' ? { name: m, week: null } : m));
+  const milestones = () => (cfg().milestones || []).map((m) => {
+    if (typeof m === 'string') return { name: m, from: null, to: null, week: null };
+    const to = m.to || m.week || null;
+    return { name: m.name, from: m.from || to, to, week: to };
+  });
+  const weeksLabel = (ms) => (ms.from && ms.to ? (ms.from === ms.to ? `W${ms.to}` : `W${ms.from}–${ms.to}`) : '');
   const milestoneNames = () => milestones().map((m) => m.name);
   const dueMs = (w) => Date.parse(`${dueDate(w)}T23:59:59${cfg().timezone || 'Z'}`);
   const pastDueWeeks = () => weeks().filter((w) => Date.now() > dueMs(w));
@@ -716,7 +721,7 @@
       <section class="card"><div class="card-head"><h2>Weekly submission timeline</h2>${legend()}</div>${weekStrip(groupWeekly(g.id), g.id)}</section>
 
       <section class="card"><div class="card-head"><h2>Milestones</h2><span class="muted small">${doneMilestones.size} of ${milestones().length} achieved</span></div>
-        <div class="stepper">${milestones().map((ms, i) => { const m = ms.name; const late = !doneMilestones.has(m) && ms.week && Date.now() > dueMs(ms.week); return `<div class="step ${doneMilestones.has(m) ? 'done' : ''}" ${late ? 'style="border-color:var(--critical);color:var(--critical-text)"' : ''}><b>${doneMilestones.has(m) ? `✓ WEEK ${doneMilestones.get(m)}` : `STEP ${i + 1}${ms.week ? ` · TARGET W${ms.week}` : ''}${late ? ' · OVERDUE' : ''}`}</b>${esc(m)}</div>`; }).join('')}</div></section>
+        <div class="stepper">${milestones().map((ms, i) => { const m = ms.name; const late = !doneMilestones.has(m) && ms.week && Date.now() > dueMs(ms.week); const now = !doneMilestones.has(m) && !late && ms.from && S.ds.currentWeek >= ms.from && S.ds.currentWeek <= ms.to; return `<div class="step ${doneMilestones.has(m) ? 'done' : ''}" ${late ? 'style="border-color:var(--critical);color:var(--critical-text)"' : now ? 'style="border-color:var(--primary)"' : ''}><b>${doneMilestones.has(m) ? `✓ DONE WEEK ${doneMilestones.get(m)}` : `${i + 1} · ${weeksLabel(ms)}${late ? ' · OVERDUE' : now ? ' · NOW' : ''}`}</b>${esc(m)}${doneMilestones.has(m) && ms.from ? `<div class="small" style="opacity:.8">planned ${weeksLabel(ms)}</div>` : ''}</div>`; }).join('')}</div></section>
 
       <section class="card"><div class="card-head"><h2>Members & individual progress</h2><span class="muted small">Click a member to see their reports</span></div>
         <div class="table-wrap"><table class="data"><thead><tr><th>Student</th><th>Roll no.</th><th>GitHub</th><th>Individual reports (W1–W${cfg().totalWeeks})</th><th class="num">Marks (/${finalOutOf()})</th></tr></thead><tbody>

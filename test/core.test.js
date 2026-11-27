@@ -231,5 +231,16 @@ test('semester end stretches the last week; completion and milestones', () => {
   assert.equal(core.currentWeek(c, new Date('2027-03-30T12:00:00Z')), 15);
   assert.equal(core.semesterComplete(c, new Date('2027-04-02T18:00:00Z')), false);
   assert.equal(core.semesterComplete(c, new Date('2027-04-03T00:00:00Z')), true);
-  assert.deepEqual(core.milestoneList(c), [{ name: 'A', week: null }, { name: 'B', week: 4 }]);
+  assert.deepEqual(core.milestoneList(c), [{ name: 'A', from: null, to: null, week: null }, { name: 'B', from: 4, to: 4, week: 4 }]);
+  assert.deepEqual(core.milestoneList({ milestones: [{ name: 'Testing & bug fixing', from: 11, to: 13 }] }), [{ name: 'Testing & bug fixing', from: 11, to: 13, week: 13 }]);
+});
+
+test('milestone dropdown values are normalised to the milestone name', () => {
+  assert.equal(core.normalizeMilestone('Testing & bug fixing (weeks 11–13)'), 'Testing & bug fixing');
+  assert.equal(core.normalizeMilestone('Requirement analysis (SRS) (weeks 2-3)'), 'Requirement analysis (SRS)');
+  assert.equal(core.normalizeMilestone('Requirement analysis (SRS)'), 'Requirement analysis (SRS)');
+  assert.equal(core.normalizeMilestone('No new milestone this week'), 'No new milestone this week');
+  const issue = { number: 1, title: '[Weekly]', labels: [{ name: 'weekly-report' }], user: { login: 'a' }, created_at: '2027-01-01T00:00:00Z',
+    body: core.renderFormBody(core.FORM_LABELS.weekly, { group_number: 'G01', week_number: '9', milestone_achieved: 'Implementation - Phase 1 (core modules) (weeks 4–9)' }) };
+  assert.equal(core.parseReport(issue, 'weekly').milestone, 'Implementation - Phase 1 (core modules)');
 });

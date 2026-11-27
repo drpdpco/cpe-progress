@@ -108,7 +108,7 @@ Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 | `faculty` | The assessing faculty: `{ "github": "username", "name": "Prof. Name", "groups": ["G01", "G02", …] }`. Replace the `FACULTY_n_GITHUB` placeholders with real GitHub usernames. |
 | `coordinators` | GitHub usernames that can remark on and mark **any** group (e.g. project coordinator, HOD). |
 | `marksPerWeek`, `finalMarksOutOf` | Weekly marks scale and the scaled final total. |
-| `milestones` | `{ "name", "week" }` — milestone and its target week (names must match `.github/ISSUE_TEMPLATE/2-weekly-report.yml`). |
+| `milestones` | `{ "name", "from", "to" }` — each milestone with its planned weeks (e.g. Testing & bug fixing, weeks 11–13). The weekly report form lists them with their weeks; keep the names in `.github/ISSUE_TEMPLATE/2-weekly-report.yml` in sync. A milestone not completed by the end of its last planned week is shown as overdue. |
 | `reportSignatures` | Signature lines printed at the bottom of PDF reports. |
 | `institute`, `courseName`, `semester`, `academicYear` | Shown in the header. |
 

@@ -44,7 +44,12 @@
   const maxTotal = () => maxWeek() * cfg.totalWeeks;
   const finalOutOf = () => Number(cfg.finalMarksOutOf) || maxTotal();
   const memberKey = (m) => String(m.github || m.roll || m.name || '').toLowerCase();
-  const milestones = () => (cfg.milestones || []).map((m) => (typeof m === 'string' ? { name: m, week: null } : m));
+  const milestones = () => (cfg.milestones || []).map((m) => {
+    if (typeof m === 'string') return { name: m, from: null, to: null, week: null };
+    const to = m.to || m.week || null;
+    return { name: m.name, from: m.from || to, to, week: to };
+  });
+  const weeksText = (ms) => (ms.from && ms.to ? (ms.from === ms.to ? String(ms.to) : `${ms.from}–${ms.to}`) : '—');
   const facultyName = (login) => {
     const f = (cfg.faculty || []).find((x) => typeof x === 'object' && String(x.github).toLowerCase() === String(login).toLowerCase());
     return f ? f.name : login;
@@ -162,10 +167,12 @@
       ${g.members.map((m) => `<h4>${esc(m.name)}${m.roll ? ` (${esc(m.roll)})` : ''}${m.github ? ` <span class="muted">· GitHub: ${esc(m.github)}</span>` : ''} — total ${fmtNum(total(memberKey(m)).sum)}/${maxTotal()}, final ${fmtNum(total(memberKey(m)).final)}/${finalOutOf()}</h4>${individualTable(m, g)}`).join('')}
 
       <h3>Milestones</h3>
-      <table><thead><tr><th class="c" style="width:4%">#</th><th>Milestone</th><th class="c" style="width:14%">Target week</th><th style="width:24%">Status</th></tr></thead><tbody>
+      <table><thead><tr><th class="c" style="width:4%">#</th><th>Milestone</th><th class="c" style="width:14%">Planned weeks</th><th style="width:24%">Status</th></tr></thead><tbody>
         ${milestones().map((ms, i) => {
-          const st = done.has(ms.name) ? `Completed (week ${done.get(ms.name)})` : ms.week && genAt() > dueMs(ms.week) ? '<span class="bad">Pending (overdue)</span>' : 'Pending';
-          return `<tr><td class="c">${i + 1}</td><td>${esc(ms.name)}</td><td class="c">${ms.week || '—'}</td><td>${st}</td></tr>`;
+          const st = done.has(ms.name) ? `Completed (week ${done.get(ms.name)})${ms.to && done.get(ms.name) > ms.to ? ' – late' : ''}`
+            : ms.week && genAt() > dueMs(ms.week) ? '<span class="bad">Pending (overdue)</span>'
+            : ms.from && D.currentWeek >= ms.from && D.currentWeek <= ms.to ? 'In progress' : 'Pending';
+          return `<tr><td class="c">${i + 1}</td><td>${esc(ms.name)}</td><td class="c">${weeksText(ms)}</td><td>${st}</td></tr>`;
         }).join('')}
       </tbody></table>
       ${g.remarks.length ? `<h3>General remarks</h3><table><tbody>${g.remarks.map((m) => `<tr><td style="width:12%">${fmtDate(m.at)}</td><td>${esc(m.text)}${m.score !== null && m.score !== undefined ? ` [${esc(m.score)}/${esc(m.outOf || 10)}]` : ''} – <em>${esc(facultyName(m.by))}</em></td></tr>`).join('')}</tbody></table>` : ''}

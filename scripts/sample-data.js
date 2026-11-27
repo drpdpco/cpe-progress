@@ -36,7 +36,10 @@ const config = {
     { github: 'iyer-demo', name: 'Dr. P. Iyer', groups: ['G13', 'G14', 'G15', 'G16', 'G17'] },
   ],
 };
-const MS = core.milestoneList(config).map((m) => m.name);
+const MSL = core.milestoneList(config);
+const MS = MSL.map((m) => m.name);
+// activity text per milestone (index into ACTIVITY)
+const ACT_OF = [0, 1, 2, 4, 5, 6, 8];
 const facultyOf = (gid) => config.faculty.find((f) => f.groups.includes(gid));
 const curWeek = core.currentWeek(config, now);
 
@@ -130,8 +133,13 @@ for (const g of groups) {
     if (!isCurrent && rand() > g.diligence + 0.08) continue; // missed week
     const late = !isCurrent && rand() < 0.13;
     const created = late ? weekEnd + (config.graceDays + 1 + Math.floor(rand() * 3)) * DAY + 5 * 3600e3 : weekEnd - Math.floor(rand() * 3) * DAY + 15 * 3600e3;
-    const mIdx = Math.min(MS.length - 1, Math.floor((w - 1) * MS.length / config.totalWeeks + rand() * 0.6));
-    const milestone = rand() < 0.75 ? MS[mIdx] : 'No new milestone this week';
+    // milestone being worked on this week, and the one (if any) whose planned window ends now (sometimes a week late)
+    const cur = Math.max(0, MSL.findIndex((m) => w >= m.from && w <= m.to));
+    const mIdx = ACT_OF[cur] ?? 0;
+    const g0 = g.done || (g.done = new Set());
+    const finishing = MSL.findIndex((m, i) => !g0.has(i) && (w === m.to || (w === m.to + 1 && rand() < 0.9)) && rand() < 0.88);
+    if (finishing > -1) g0.add(finishing);
+    const milestone = finishing > -1 ? `${MSL[finishing].name} (weeks ${MSL[finishing].from}–${MSL[finishing].to})` : 'No new milestone this week';
     const shas = Array.from({ length: 1 + Math.floor(rand() * 3) }, () => hex(40));
     const submitter = g.id === 'G03' && w === 4 ? 'outsider-demo' : pick(g.members).github;
     const reportDate = new Date(Math.min(created, weekEnd)).toISOString().slice(0, 10);
@@ -139,9 +147,9 @@ for (const g of groups) {
       group_number: g.id, week_number: String(w), report_date: reportDate,
       activities_completed: ACTIVITY[mIdx].map((a) => `- ${a}`).join('\n'),
       milestone_achieved: milestone,
-      milestone_details: milestone.startsWith('No') ? '' : `Completed "${milestone}" and reviewed it with the guide.`,
+      milestone_details: milestone.startsWith('No') ? '' : `Completed "${core.normalizeMilestone(milestone)}" and reviewed it with the guide.`,
       git_commit_ids: shas.map((s) => s.slice(0, rand() < 0.5 ? 7 : 40)).join('\n'),
-      plan_for_next_week: `- Continue with ${MS[Math.min(mIdx + 1, MS.length - 1)].toLowerCase()}`,
+      plan_for_next_week: `- Continue with ${MS[Math.min(cur + 1, MS.length - 1)].toLowerCase()}`,
       challenges_faced: rand() < 0.4 ? 'Coordinating schedules during internal exams.' : '',
       declaration: '- [X] This report was discussed and agreed upon by all group members.',
     }, submitter, created);

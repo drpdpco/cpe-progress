@@ -200,9 +200,21 @@ function semesterComplete(config, now = new Date()) {
   return now.getTime() > Date.parse(`${weekDueDate(config, config.totalWeeks)}T23:59:59${config.timezone || 'Z'}`);
 }
 
-/** Milestones may be plain names or { name, week } objects. */
+/**
+ * Milestones may be plain names, { name, week } or { name, from, to } (planned week range).
+ * `week` is always the last planned week (used for "overdue").
+ */
 function milestoneList(config) {
-  return (config.milestones || []).map((m) => (typeof m === 'string' ? { name: m, week: null } : { name: m.name, week: m.week || null }));
+  return (config.milestones || []).map((m) => {
+    if (typeof m === 'string') return { name: m, from: null, to: null, week: null };
+    const to = m.to || m.week || null;
+    return { name: m.name, from: m.from || to, to, week: to };
+  });
+}
+
+/** "Testing & bug fixing (weeks 11–13)" → "Testing & bug fixing" (form options carry the planned weeks). */
+function normalizeMilestone(v) {
+  return String(v || '').replace(/\s*\(weeks?\s*\d+\s*[–-]?\s*\d*\)\s*$/i, '').trim();
 }
 
 function isLate(createdAt, dueDate, tz) {
@@ -429,7 +441,7 @@ function parseReport(issue, type) {
   if (r.week !== null) r.week = Math.trunc(r.week);
   if (type === 'weekly') {
     r.activities = f.activities_completed || '';
-    r.milestone = f.milestone_achieved || '';
+    r.milestone = normalizeMilestone(f.milestone_achieved);
     r.milestoneDetails = f.milestone_details || '';
     r.declared = /\[x\]/i.test(f.declaration || '');
   } else {
@@ -642,7 +654,7 @@ module.exports = {
   slug, parseIssueForm, renderFormBody, normalizeGroupId, parseMembers, parseCommits, parseDate, parseRepo,
   parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, weekDueDate, weekRange, isLate,
   currentWeek, encodeData, decodeData, findBotComment, isFaculty, extractRemarks, renderBotComment,
-  semesterComplete, milestoneList,
+  semesterComplete, milestoneList, normalizeMilestone,
   facultyConfig, facultyForGroup, canAssess, memberKey, findMember, parseMarksCommand, resolveMarks,
   parseRegistration, parseReport, isMember, buildDataset, desiredLabels, groupComments,
 };

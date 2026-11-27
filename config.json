@@ -19,15 +19,12 @@
   ],
   "reportSignatures": ["Project Guide", "Project Coordinator", "Head of Department"],
   "milestones": [
-    { "name": "Problem Identification & Literature Survey", "week": 2 },
-    { "name": "Requirement Analysis (SRS)", "week": 3 },
-    { "name": "System Design (Architecture / UML)", "week": 5 },
-    { "name": "UI/UX Design & Prototype", "week": 6 },
-    { "name": "Module Implementation", "week": 9 },
-    { "name": "Integration of Modules", "week": 11 },
-    { "name": "Testing & Validation", "week": 12 },
-    { "name": "Deployment", "week": 13 },
-    { "name": "Documentation & Project Report", "week": 14 },
-    { "name": "Final Presentation & Demo", "week": 15 }
+    { "name": "Problem identification & literature survey", "from": 1, "to": 2 },
+    { "name": "Requirement analysis (SRS)", "from": 2, "to": 3 },
+    { "name": "System design (architecture, UML, DB)", "from": 3, "to": 4 },
+    { "name": "Implementation - Phase 1 (core modules)", "from": 4, "to": 9 },
+    { "name": "Implementation - Phase 2 (integration)", "from": 9, "to": 11 },
+    { "name": "Testing & bug fixing", "from": 11, "to": 13 },
+    { "name": "Final report, documentation & demo", "from": 13, "to": 15 }
   ]
 }
