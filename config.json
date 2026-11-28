@@ -12,7 +12,7 @@
   "finalMarksOutOf": 50,
   "admins": ["drpdpco", "profrhrathod"],
   "faculty": [
-    { "github": "FACULTY_1_GITHUB", "name": "Shri R.H.Rathod", "groups": ["G01", "G02", "G03", "G04", "G05"] },
+    { "github": "profrhrathod", "name": "Shri R.H.Rathod", "groups": ["G01", "G02", "G03", "G04", "G05"] },
     { "github": "FACULTY_2_GITHUB", "name": "Dr.G.R.Gosavi", "groups": ["G06", "G07", "G08", "G09", "G10", "G11"] },
     { "github": "FACULTY_3_GITHUB", "name": "Ku.S.S.Patil", "groups": ["G12", "G13", "G14", "G15", "G16", "G17"] },
     { "github": "FACULTY_4_GITHUB", "name": "Shri RHR", "groups": ["G100"] }
