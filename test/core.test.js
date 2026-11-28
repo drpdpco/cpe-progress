@@ -283,3 +283,20 @@ test('bot comment mentions the assessing teacher (real usernames only)', () => {
   const none = core.renderBotComment(r, { id: 'G01', title: 'P', faculty: { github: 'FACULTY_2_GITHUB', name: 'X' } }, v, config);
   assert.ok(!none.includes('Assessing teacher'));
 });
+
+test('/remove: only the assigned teacher, admins or owner; processed requests are skipped', () => {
+  assert.deepEqual(core.parseRemoveCommand('/remove Duplicate submission'), { reason: 'Duplicate submission' });
+  assert.deepEqual(core.parseRemoveCommand('/delete\nWrong group'), { reason: 'Wrong group' });
+  assert.equal(core.parseRemoveCommand('please /remove this'), null);
+  const issues = marksFixture();
+  const ds = core.buildDataset({ issues, config: mcfg, repo: 'o/r' });
+  const find = (comments) => core.findRemovals({ issues, comments, config: mcfg, groups: ds.groups }).map((x) => [x.issue, x.by, x.reason]);
+  assert.deepEqual(find([cm(1, 3, 'fac-b', '/remove not mine', '2027-01-10T00:00:00Z')]), []); // other teacher
+  assert.deepEqual(find([cm(2, 3, 'alice', '/remove oops', '2027-01-10T00:00:00Z')]), []); // student
+  assert.deepEqual(find([cm(3, 3, 'fac-a', '/remove Duplicate', '2027-01-10T00:00:00Z')]), [[3, 'fac-a', 'Duplicate']]);
+  assert.deepEqual(find([cm(4, 4, 'coord', '/remove Test entry', '2027-01-10T00:00:00Z')]), [[4, 'coord', 'Test entry']]);
+  assert.deepEqual(find([cm(5, 3, 'fac-a', '/remove Duplicate', '2027-01-10T00:00:00Z', { reactions: { rocket: 1 } })]), []); // processed
+  assert.deepEqual(find([cm(6, 1, 'fac-a', '/remove', '2027-01-10T00:00:00Z')]), []); // registrations are not removable this way
+  issues.find((i) => i.number === 3).state_reason = 'not_planned';
+  assert.deepEqual(find([cm(7, 3, 'fac-a', '/remove again', '2027-01-10T00:00:00Z')]), []); // already excluded
+});

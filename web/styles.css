@@ -383,6 +383,12 @@ table.sheet td.pending { color: var(--primary); font-style: italic; }
 .status-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--surface-2); display: grid; gap: 8px; }
 .admin-links { display: flex; flex-wrap: wrap; gap: 8px; }
 
+/* ---------- remove ---------- */
+.btn.danger { border-color: var(--critical); color: var(--critical-text); }
+.btn.danger:hover { background: var(--critical); border-color: var(--critical); color: #fff; }
+#remove-go.btn.danger { background: var(--critical); color: #fff; }
+.quick-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+
 /* ---------- print ---------- */
 @media print {
   .topbar, .footer, .demo-banner, .no-print, .tabs, .report-foot .btn, .filters { display: none !important; }

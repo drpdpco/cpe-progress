@@ -91,6 +91,7 @@ Commands you can also type directly as comments:
 | `/marks 8` on an individual report | Marks for that student for that week. |
 | `/approve` or `/revise` | Review decision (assessing teacher or coordinator only): *Approved* / *Needs revision*. The dashboard's **✎ Review** button writes this together with the remark and, for individual tasks, the week's marks. |
 | `/remark Good progress, add unit tests.` | Records a remark (multi-line allowed). Students are notified by GitHub. |
+| `/remove <reason>` | Removes a weekly or individual submission (assessing teacher or admin); the dashboard's **🗑 Remove** button writes this. The bot closes the issue as *not planned*, so it disappears from the dashboard, marksheet and PDFs; the student is emailed the reason and can submit again. Restore: an admin clicks **Reopen issue** on GitHub. |
 | `/score 8` or `/score 4/5` | Optional rating of the report; can go on the line after `/remark`. |
 | Close as **not planned** or add label `excluded` | Removes spam/duplicates from the dashboard. |
 

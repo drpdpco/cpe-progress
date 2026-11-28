@@ -559,7 +559,7 @@
       <div class="report-foot">
         <span>Issue #${esc(r.issue)}${r.duplicate ? ` · superseded by <a href="#/report/${esc(r.supersededBy)}">#${esc(r.supersededBy)}</a>` : ''}${r.dueDate ? ` · due ${fmtDate(r.dueDate)}` : ''}${r.verifiedAt ? ` · checked ${rel(r.verifiedAt)}` : ''}</span>
         <span class="actions">
-          ${reviewButton(r)}${issueUrl ? `<a class="btn sm" href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a>` : '<span class="muted">Sample report (not on GitHub)</span>'}
+          ${reviewButton(r)}${removeButton(r)}${issueUrl ? `<a class="btn sm" href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a>` : '<span class="muted">Sample report (not on GitHub)</span>'}
         </span>
       </div>
     </article>`;
@@ -887,7 +887,7 @@
 
   function viewReport(num) {
     const r = S.idx.byIssue.get(Number(num));
-    if (!r) return notFound(`Report #${esc(num)} was not found (it may have been excluded).`);
+    if (!r) return notFound(`Report #${esc(num)} is not available — it may have been removed by the teacher or an admin.`);
     const map = r.type === 'weekly' ? groupWeekly(r.groupId) : studentWeekly(r.author);
     const prev = map.get(r.week - 1);
     const next = map.get(r.week + 1);
@@ -947,7 +947,7 @@
         <td class="nowrap">${fmtDate(r.createdAt)}<div class="muted small">${rel(r.createdAt)}</div></td>
         <td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
         <td>${reviewChip(r)}${r.remarks.length ? ` <span class="chip violet">${r.remarks.length}</span>` : ''}</td>
-        <td class="nowrap">${reviewButton(r)}</td></tr>`).join('')}
+        <td class="nowrap">${reviewButton(r)} ${removeButton(r)}</td></tr>`).join('')}
       </tbody></table></div></div>` : `<div class="card empty"><h3>Nothing here 🎉</h3><p>No reports in this list for the selected filters.</p></div>`;
   }
 
@@ -1032,6 +1032,7 @@
           <table class="data cmds"><tbody>
             <tr><td><code>/approve</code> or <code>/revise</code></td><td>Your review decision for the submission (assessing teacher or coordinator). Shown as <em>Approved</em> / <em>Needs revision</em> on the dashboard and in the PDF reports.</td></tr>
             <tr><td><code>/remark Good progress, add test cases.</code></td><td>Records a remark (multi-line allowed).</td></tr>
+            <tr><td><code>/remove Duplicate submission</code></td><td>Removes the submission (assessing teacher or admin) — same as the <strong>🗑 Remove</strong> button. The student is emailed the reason and can submit again; an admin can restore it on GitHub with <em>Reopen issue</em>.</td></tr>
             <tr><td><code>/score 8</code> or <code>/score 4/5</code></td><td>Optional rating of the report; can be on the line after <code>/remark</code>.</td></tr>
             <tr><td><pre class="code" style="margin:0">/marks week 5
 22CE001: 8
@@ -1136,7 +1137,7 @@
       <section class="card"><div class="card-head"><h2>Submissions awaiting your review</h2><span class="muted small">${pending.length}</span></div>
         ${pending.length ? `<div class="table-wrap"><table class="data"><tbody>${pending.slice(0, 40).map((r) => `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td>Week ${esc(r.week)}</td>
           <td>${r.type === 'weekly' ? 'Group report' : `Individual task — ${esc(r.studentName || r.author)}`}</td><td>${rel(r.createdAt)}</td><td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
-          <td class="nowrap">${reviewButton(r)}</td></tr>`).join('')}</tbody></table></div>${pending.length > 40 ? `<p class="small muted"><a href="#/review">See all in the review queue</a></p>` : ''}` : '<p class="muted">All caught up 🎉</p>'}</section>`;
+          <td class="nowrap">${reviewButton(r)} ${removeButton(r)}</td></tr>`).join('')}</tbody></table></div>${pending.length > 40 ? `<p class="small muted"><a href="#/review">See all in the review queue</a></p>` : ''}` : '<p class="muted">All caught up 🎉</p>'}</section>`;
   }
 
   function markIssuesList(list) {
@@ -1640,6 +1641,45 @@
     (assess ? $('#review-decision input') : $('#remark-text')).focus();
   }
 
+  // ------------------------------------------------------------ remove ---
+  /** Admin, or the group's assessing teacher, may remove a submission. Mirrors core.canAssess. */
+  const canRemove = (r) => !!me() && canAssessGroup(S.idx.groups.get(r.groupId));
+  const removeButton = (r) => (canRemove(r) ? `<button class="btn sm danger" data-remove="${esc(r.issue)}" title="Remove this submission">🗑 Remove</button>` : '');
+
+  function openRemove(issue) {
+    const r = S.idx.byIssue.get(Number(issue));
+    if (!r) return;
+    if (!me()) { openSignin(() => openRemove(issue)); return; }
+    if (!canRemove(r)) { toast(`Only ${groupFacultyName(S.idx.groups.get(r.groupId))} or an admin can remove this submission.`); return; }
+    const dlg = $('#remove-dialog');
+    const ta = $('#remove-reason');
+    $('#remove-target').textContent = `${r.groupId} · Week ${r.week} · ${r.type === 'weekly' ? 'Weekly group report' : 'Individual task — ' + (r.studentName || r.author)} · submitted by ${r.author} on ${fmtDate(r.createdAt)} (#${r.issue})`;
+    ta.value = '';
+    $$('#remove-quick [data-reason]').forEach((b) => { b.onclick = () => { ta.value = b.dataset.reason; ta.focus(); }; });
+    $('#remove-cancel').onclick = () => dlg.close();
+    $('#remove-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const reason = ta.value.trim().replace(/\s*\n\s*/g, ' ');
+      if (!reason) { ta.focus(); toast('Please give a reason — the student will see it.'); return; }
+      const go = $('#remove-go');
+      go.disabled = true;
+      go.textContent = 'Removing…';
+      try {
+        await postComment(r.issue, `/remove ${reason}`);
+        dlg.close();
+        // Hide it straight away; the bot closes the issue on GitHub within a minute.
+        S.ds.reports = S.ds.reports.filter((x) => x.issue !== r.issue);
+        S.idx = buildIndex(S.ds);
+        toast(me().demo ? 'Demo mode — submission hidden locally only.' : 'Submission removed ✓ The student is emailed the reason and can submit again.');
+        if (location.hash.startsWith('#/report/')) location.hash = S.idx.groups.has(r.groupId) ? groupHref(r.groupId) : '#/review';
+        else { const y = window.scrollY; route(); window.scrollTo(0, y); }
+        watchForUpdate();
+      } catch (ex) { toast(ex.message); } finally { go.disabled = false; go.textContent = 'Remove submission'; }
+    };
+    dlg.showModal();
+    ta.focus();
+  }
+
   // ------------------------------------------------------------- router --
   function route() {
     if (!S.ds) return;
@@ -1657,10 +1697,10 @@
     const st = r === 'student' ? student() : null;
     const ownIssue = (n) => { const x = S.idx.byIssue.get(Number(n)); return !!x && !!st && x.groupId === st.group.id; };
     const studentOk = st && (['', 'me', 'help', 'reports', 'submit'].includes(top) || (top === 'group' && parts[1] === st.group.id)
-      || (top === 'report' && ownIssue(parts[1])) || (top === 'student' && st.group.members.some((x) => memberKey(x) === String(parts[1] || '').toLowerCase())));
+      || (top === 'report' && (!S.idx.byIssue.has(Number(parts[1])) || ownIssue(parts[1]))) || (top === 'student' && st.group.members.some((x) => memberKey(x) === String(parts[1] || '').toLowerCase())));
     const facultyOk = r !== 'faculty' || !['group', 'report', 'student'].includes(top)
       || (top === 'group' && inScope(parts[1]))
-      || (top === 'report' && inScope((S.idx.byIssue.get(Number(parts[1])) || {}).groupId))
+      || (top === 'report' && (!S.idx.byIssue.has(Number(parts[1])) || inScope(S.idx.byIssue.get(Number(parts[1])).groupId)))
       || (top === 'student' && inScope((S.idx.studentByKey.get(String(parts[1] || '').toLowerCase()) || {}).groupId));
     if (!r && top !== 'help') html = viewLogin();
     else if (!facultyOk) html = `<div class="card gate"><h2>Not one of your groups</h2><p class="muted">Faculty can open only the groups assigned to them${myFaculty() ? ` (${myFaculty().groups.map(esc).join(', ')})` : ''}.</p><a class="btn primary" href="${myFaculty() ? facultyHref(myFaculty()) : '#/'}">Go to my dashboard</a></div>`;
@@ -1748,6 +1788,8 @@
     if (b) { e.preventDefault(); e.stopPropagation(); openRemark(b.dataset.remark); return; }
     const si = e.target.closest('[data-signin]');
     if (si) { e.preventDefault(); openSignin(si.dataset.signin === 'admin' ? 'admin' : 'faculty'); return; }
+    const rm = e.target.closest('[data-remove]');
+    if (rm) { e.preventDefault(); e.stopPropagation(); openRemove(rm.dataset.remove); return; }
     const mk = e.target.closest('[data-marks]');
     if (mk) { e.preventDefault(); e.stopPropagation(); openMarks(mk.dataset.marks, mk.dataset.week); }
   }, true);

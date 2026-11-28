@@ -128,6 +128,19 @@ async function main() {
   console.log(`Fetched ${issues.length} issues and ${comments.length} comments from ${repo}`);
 
   let ds = core.buildDataset({ issues, comments, config, repo, botLogin });
+
+  // Teacher/admin asked to remove a submission (/remove <reason>): close it as "not planned".
+  const removals = core.findRemovals({ issues, comments, config, groups: ds.groups, botLogin });
+  for (const x of removals) {
+    console.log(`  removing #${x.issue} (requested by ${x.by}${x.reason ? ': ' + x.reason : ''})`);
+    if (dry) continue;
+    const res = await gh.request('PATCH', `/repos/${repo}/issues/${x.issue}`, { state: 'closed', state_reason: 'not_planned' });
+    if (res.status !== 200) { console.log(`    could not close #${x.issue}: ${res.status}`); continue; }
+    await gh.request('POST', `/repos/${repo}/issues/comments/${x.commentId}/reactions`, { content: 'rocket' });
+    const issue = issues.find((i) => i.number === x.issue);
+    Object.assign(issue, { state: 'closed', state_reason: 'not_planned' });
+  }
+  if (removals.length && !dry) ds = core.buildDataset({ issues, comments, config, repo, botLogin });
   const groupMap = new Map(ds.groups.map((g) => [g.id, g]));
   const byIssue = core.groupComments(comments);
   const repoCache = new Map();
@@ -177,7 +190,7 @@ async function main() {
 
   const summary = `Groups: ${ds.groups.length} · Weekly reports: ${ds.reports.filter((r) => r.type === 'weekly').length} · ` +
     `Individual reports: ${ds.reports.filter((r) => r.type === 'individual').length} · Newly verified: ${verified} · ` +
-    `Marks: ${ds.marks.length} (problems: ${ds.markIssues.length}, reactions added: ${reacted}) · Label changes: ${labelChanges} · API calls: ${gh.calls + (vgh === gh ? 0 : vgh.calls)}${dry ? ' · DRY RUN' : ''}`;
+    `Removed: ${removals.length} · Marks: ${ds.marks.length} (problems: ${ds.markIssues.length}, reactions added: ${reacted}) · Label changes: ${labelChanges} · API calls: ${gh.calls + (vgh === gh ? 0 : vgh.calls)}${dry ? ' · DRY RUN' : ''}`;
   console.log(summary);
   console.log(`Wrote ${out}`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Capstone sync\n\n${summary}\n`);

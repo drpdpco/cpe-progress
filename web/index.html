@@ -94,6 +94,27 @@
     </form>
   </dialog>
 
+  <dialog id="remove-dialog" class="dialog">
+    <form method="dialog" id="remove-form">
+      <h3>🗑 Remove submission</h3>
+      <p class="muted small" id="remove-target"></p>
+      <p class="small">The submission disappears from the dashboard, marksheet and PDF reports, and the student is emailed your reason. The student can then submit this week again. An admin can restore it on GitHub with <em>Reopen issue</em>.</p>
+      <label for="remove-reason">Reason (the student will see this)</label>
+      <div class="quick-reasons" id="remove-quick">
+        <button type="button" class="btn sm" data-reason="Duplicate submission">Duplicate</button>
+        <button type="button" class="btn sm" data-reason="Submitted for the wrong week">Wrong week</button>
+        <button type="button" class="btn sm" data-reason="Submitted in the wrong group">Wrong group</button>
+        <button type="button" class="btn sm" data-reason="Not the student's own work">Not own work</button>
+        <button type="button" class="btn sm" data-reason="Test submission">Test submission</button>
+      </div>
+      <textarea id="remove-reason" rows="3" placeholder="Why is this submission being removed?"></textarea>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="remove-cancel">Cancel</button>
+        <button type="submit" class="btn danger" id="remove-go">Remove submission</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="signin-dialog" class="dialog">
     <form method="dialog" id="signin-form">
       <h3 id="signin-title">Faculty sign in</h3>

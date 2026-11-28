@@ -160,6 +160,40 @@ function parseFacultyCommand(body) {
   };
 }
 
+/** `/remove <reason>` (also /delete, /exclude) → { reason } or null. */
+function parseRemoveCommand(body) {
+  const m = String(body || '').replace(/\r\n/g, '\n').match(/^[ \t]*\/(?:remove|delete|exclude)\b[ \t]*([\s\S]*)$/im);
+  if (!m) return null;
+  return { reason: m[1].replace(/^[ \t]*\/\w+.*$/gm, '').trim() };
+}
+
+/**
+ * Submissions that a teacher asked to remove and the bot has not processed yet.
+ * Allowed: the group's assessing teacher, admins (coordinators) and the repository owner.
+ * A processed /remove comment carries the bot's 🚀 reaction, so reopening the issue keeps it open.
+ */
+function findRemovals({ issues, comments, config, groups, botLogin = DEFAULT_BOT }) {
+  const byIssue = groupComments(comments);
+  const groupMap = new Map(groups.map((g) => [g.id, g]));
+  const out = [];
+  for (const issue of issues) {
+    if (issue.pull_request || isExcluded(issue)) continue;
+    const type = classifyIssue(issue);
+    if (type !== 'weekly' && type !== 'individual') continue;
+    const g = groupMap.get(parseReport(issue, type).groupId) || null;
+    const cs = (byIssue.get(issue.number) || []).slice().sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+    for (const c of cs) {
+      if (!c.user || c.user.login === botLogin) continue;
+      const cmd = parseRemoveCommand(c.body);
+      if (!cmd || !isFaculty(c, config) || !canAssess(c, g, config)) continue;
+      if (c.reactions && c.reactions.rocket > 0) continue; // already processed
+      out.push({ issue: issue.number, commentId: c.id, by: c.user.login, reason: cmd.reason });
+      break;
+    }
+  }
+  return out;
+}
+
 /** Teacher's review decision in a comment: 'approved' | 'revise' | null (last one wins). */
 function parseDecision(body) {
   let d = null;
@@ -673,7 +707,7 @@ module.exports = {
   slug, parseIssueForm, renderFormBody, normalizeGroupId, parseMembers, parseCommits, parseDate, parseRepo,
   parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, weekDueDate, weekRange, isLate,
   currentWeek, encodeData, decodeData, findBotComment, isFaculty, extractRemarks, renderBotComment,
-  semesterComplete, milestoneList, normalizeMilestone, parseDecision,
+  semesterComplete, milestoneList, normalizeMilestone, parseDecision, parseRemoveCommand, findRemovals,
   facultyConfig, facultyForGroup, canAssess, memberKey, findMember, parseMarksCommand, resolveMarks,
   parseRegistration, parseReport, isMember, buildDataset, desiredLabels, groupComments,
 };
