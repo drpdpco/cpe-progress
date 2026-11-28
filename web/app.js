@@ -193,7 +193,7 @@
         dlg.close();
         renderUserBox();
         toast(`Signed in as ${displayName(user)}`);
-        if (typeof after === 'function') { route(); after(); } else { const dest = isCoordinator() ? '#/' : myFaculty() ? facultyHref(myFaculty()) : '#/'; if (location.hash === dest) route(); else location.hash = dest; }
+        if (typeof after === 'function') { route(); after(); } else { const dest = kind === 'faculty' && myFaculty() ? facultyHref(myFaculty()) : isCoordinator() ? '#/' : myFaculty() ? facultyHref(myFaculty()) : '#/'; if (location.hash === dest) route(); else location.hash = dest; }
       } catch (ex) {
         err.textContent = ex.message;
         err.hidden = false;
