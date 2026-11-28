@@ -108,6 +108,15 @@
   }
   /** 'admin' | 'faculty' | 'student' | null */
   const role = () => (me() ? (isCoordinator() ? 'admin' : 'faculty') : student() ? 'student' : null);
+  /** Groups the signed-in user may see: admin → all, faculty → their assigned groups, student → own group. */
+  function inScope(gid) {
+    const r = role();
+    if (r === 'admin') return true;
+    if (r === 'faculty') { const g = S.idx.groups.get(gid); return !!(g && g.faculty && g.faculty.github.toLowerCase() === me().login.toLowerCase()); }
+    if (r === 'student') { const st = student(); return !!st && st.group.id === gid; }
+    return false;
+  }
+  const visibleGroups = () => S.ds.groups.filter((g) => inScope(g.id));
 
   function signOut() {
     auth.clear();
@@ -134,7 +143,7 @@
     const mg = $('#nav-mygroup');
     if (mg && st) mg.href = groupHref(st.group.id);
     if (u) {
-      box.innerHTML = `<a class="user-chip" href="${myFaculty() && !isCoordinator() ? facultyHref(myFaculty()) : '#/'}" title="Signed in as ${esc(u.login)}">${avatar(displayName(u))}${esc(displayName(u))}${isCoordinator() ? ' <span class="chip blue">Admin</span>' : ''}</a><button class="btn sm ghost" id="signout-btn">Sign out</button>`;
+      box.innerHTML = `<a class="user-chip" href="${myFaculty() && !isCoordinator() ? facultyHref(myFaculty()) : '#/'}" title="Signed in as ${esc(u.login)}">${avatar(displayName(u))}${esc(displayName(u))} <span class="muted small">(${esc(u.login)})</span>${isCoordinator() ? ' <span class="chip blue">Admin</span>' : ''}</a><button class="btn sm ghost" id="signout-btn">Sign out</button>`;
     } else if (st) {
       box.innerHTML = `<a class="user-chip" href="#/me" title="GitHub: ${esc(st.member.github)}">${avatar(st.member.name)}${esc(st.member.name)} · ${esc(st.group.id)}</a><button class="btn sm ghost" id="signout-btn">Sign out</button>`;
     } else {
@@ -192,7 +201,7 @@
         S.user = user;
         dlg.close();
         renderUserBox();
-        toast(`Signed in as ${displayName(user)}`);
+        toast(`Signed in as ${displayName(user)} (GitHub: ${user.login})`);
         if (typeof after === 'function') { route(); after(); } else { const dest = kind === 'faculty' && myFaculty() ? facultyHref(myFaculty()) : isCoordinator() ? '#/' : myFaculty() ? facultyHref(myFaculty()) : '#/'; if (location.hash === dest) route(); else location.hash = dest; }
       } catch (ex) {
         err.textContent = ex.message;
@@ -715,13 +724,13 @@
 
   function viewGroups() {
     const f = S.filters.groups;
-    const ds = S.ds;
+    const ds = { ...S.ds, groups: visibleGroups() };
     const opts = (key) => [...new Set(ds.groups.map((g) => g[key]).filter(Boolean))].sort();
     const sel = (id, label, values) => `<select id="${id}" aria-label="${label}"><option value="">${label}: all</option>${values.map((v) => `<option ${f[id] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
     return `<div class="page-head"><div><div class="eyebrow">Project groups</div><h1>${plural(ds.groups.length, 'group')}</h1>
       <p>Click a group to see its weekly reports, members' individual reports, verified commits and remarks.</p></div>
       <div class="actions"><button class="btn" id="export-all">⬇ Export all reports (CSV)</button>
-      <a class="btn primary" href="${esc(newIssueUrl('1-group-registration.yml'))}" target="_blank" rel="noopener">+ Register group ↗</a></div></div>
+      ${role() === 'admin' ? `<a class="btn primary" href="${esc(newIssueUrl('1-group-registration.yml'))}" target="_blank" rel="noopener">+ Register group ↗</a>` : ''}</div></div>
       <div class="filters">
         <input type="search" id="q" placeholder="Search group no., title, member, roll no., faculty…" value="${esc(f.q || '')}" aria-label="Search groups">
         ${sel('division', 'Division', opts('division'))}${facSelect('guide', f.guide)}${sel('domain', 'Domain', opts('domain'))}
@@ -733,7 +742,7 @@
   function renderGroupList() {
     const f = S.filters.groups;
     const q = (f.q || '').toLowerCase().trim();
-    let list = S.ds.groups.filter((g) => (!f.division || g.division === f.division) && (!f.guide || (g.faculty && g.faculty.github.toLowerCase() === f.guide)) && (!f.domain || g.domain === f.domain)
+    let list = visibleGroups().filter((g) => (!f.division || g.division === f.division) && (!f.guide || (g.faculty && g.faculty.github.toLowerCase() === f.guide)) && (!f.domain || g.domain === f.domain)
       && (!q || [g.id, g.title, groupFacultyName(g), g.domain, g.abstract, ...g.members.flatMap((m) => [m.name, m.roll, m.github])].join(' ').toLowerCase().includes(q)));
     const stats = new Map(list.map((g) => [g.id, groupStats(g)]));
     if (f.sort === 'behind') list = [...list].sort((a, b) => (stats.get(a.id).dueDone - stats.get(a.id).due) - (stats.get(b.id).dueDone - stats.get(b.id).due));
@@ -821,11 +830,11 @@
 
   function viewStudents() {
     const f = S.filters.students;
-    return `<div class="page-head"><div><div class="eyebrow">Students</div><h1>${plural(S.idx.students.length, 'student')}</h1>
+    return `<div class="page-head"><div><div class="eyebrow">Students</div><h1>${plural(S.idx.students.filter((x) => inScope(x.groupId)).length, 'student')}</h1>
       <p>Individual weekly submissions by each student, matched by their GitHub account.</p></div>
       <div class="actions"><button class="btn" id="export-indiv">⬇ Export individual reports (CSV)</button></div></div>
       <div class="filters"><input type="search" id="sq" placeholder="Search name, roll no., GitHub username…" value="${esc(f.q || '')}" aria-label="Search students">
-      <select id="sgroup" aria-label="Group"><option value="">Group: all</option>${S.ds.groups.map((g) => `<option ${f.group === g.id ? 'selected' : ''} value="${esc(g.id)}">${esc(g.id)} — ${esc(g.title.slice(0, 40))}</option>`).join('')}</select></div>
+      <select id="sgroup" aria-label="Group"><option value="">Group: all</option>${visibleGroups().map((g) => `<option ${f.group === g.id ? 'selected' : ''} value="${esc(g.id)}">${esc(g.id)} — ${esc(g.title.slice(0, 40))}</option>`).join('')}</select></div>
       <div class="card" style="padding:6px 8px"><div class="table-wrap" id="student-table"></div></div>`;
   }
 
@@ -833,7 +842,7 @@
     const f = S.filters.students;
     const q = (f.q || '').toLowerCase().trim();
     const pd = pastDueWeeks();
-    const rows = S.idx.students.filter((s) => (!f.group || s.groupId === f.group) && (!q || [s.name, s.roll, s.github, s.groupId].join(' ').toLowerCase().includes(q)))
+    const rows = S.idx.students.filter((s) => inScope(s.groupId) && (!f.group || s.groupId === f.group) && (!q || [s.name, s.roll, s.github, s.groupId].join(' ').toLowerCase().includes(q)))
       .sort((a, b) => a.groupId.localeCompare(b.groupId, 'en', { numeric: true }) || String(a.roll).localeCompare(String(b.roll)));
     $('#student-table').innerHTML = rows.length ? `<table class="data"><thead><tr><th>Student</th><th>Roll no.</th><th>Group</th><th class="num">Reports</th><th class="num">Due weeks covered</th><th class="num">Late</th><th>Last submitted</th><th class="num">Marks (/${finalOutOf()})</th></tr></thead><tbody>
       ${rows.map((s) => {
@@ -893,7 +902,7 @@
       <p>Add remarks by commenting <code>/remark your feedback</code> (optionally <code>/score 8</code>) on the report's GitHub issue — or use <strong>✎ Add remark</strong> below.</p></div>
       <div class="actions"><button class="btn" id="export-all">⬇ Export all reports (CSV)</button></div></div>
       <div class="filters">
-        ${facSelect('rguide', f.guide)}
+        ${role() === 'admin' ? facSelect('rguide', f.guide) : ''}
         <select id="rtype" aria-label="Type"><option value="">Type: all</option><option value="weekly" ${f.type === 'weekly' ? 'selected' : ''}>Weekly group reports</option><option value="individual" ${f.type === 'individual' ? 'selected' : ''}>Individual reports</option></select>
         <select id="rweek" aria-label="Week"><option value="">Week: all</option>${weeks().map((w) => `<option value="${w}" ${String(f.week) === String(w) ? 'selected' : ''}>Week ${w}</option>`).join('')}</select>
       </div>
@@ -902,7 +911,7 @@
 
   function renderReview() {
     const f = S.filters.review;
-    const base = canonical(S.ds.reports).filter((r) => {
+    const base = canonical(S.ds.reports).filter((r) => inScope(r.groupId)).filter((r) => {
       const g = S.idx.groups.get(r.groupId);
       return (!f.guide || (g && g.faculty && g.faculty.github.toLowerCase() === f.guide)) && (!f.type || r.type === f.type) && (!f.week || String(r.week) === String(f.week));
     });
@@ -915,9 +924,9 @@
       reviewed: ['Approved', base.filter((r) => r.review && r.review.status === 'approved')],
       all: ['All', base],
     };
-    const mi = (S.ds.markIssues || []).filter((x) => { const g = S.idx.groups.get(x.groupId); return !f.guide || (g && g.faculty && g.faculty.github.toLowerCase() === f.guide) || String(x.by).toLowerCase() === f.guide; });
+    const mi = (S.ds.markIssues || []).filter((x) => inScope(x.groupId) || (me() && String(x.by).toLowerCase() === me().login.toLowerCase())).filter((x) => { const g = S.idx.groups.get(x.groupId); return !f.guide || (g && g.faculty && g.faculty.github.toLowerCase() === f.guide) || String(x.by).toLowerCase() === f.guide; });
     if (mi.length) tabs.marking = ['Marking problems', mi];
-    if (S.ds.rejected.length) tabs.rejected = ['Rejected issues', S.ds.rejected];
+    if (S.ds.rejected.length && role() === 'admin') tabs.rejected = ['Rejected issues', S.ds.rejected];
     if (!tabs[f.tab]) f.tab = 'pending';
     $('#review-tabs').innerHTML = Object.entries(tabs).map(([k, [label, list]]) => `<button data-rtab="${k}" class="${f.tab === k ? 'active' : ''}">${label} <span class="count">${list.length}</span></button>`).join('');
     const list = tabs[f.tab][1];
@@ -1140,8 +1149,8 @@
       <p>Weekly marks given by the assessing faculty, out of ${maxWeek()} per week. Total out of ${maxTotal()}, final scaled to ${finalOutOf()}. Unmarked weeks count as zero in the total.</p></div>
       <div class="actions"><button class="btn" id="export-marks">⬇ Export marksheet (CSV)</button>${reportButtons({ pdf: pdfFor((f) => f.name === 'consolidated-marksheet.pdf'), print: printHref('marksheet=1'), label: 'marksheet' })}</div></div>
       <div class="filters"><input type="search" id="mq" placeholder="Search name, roll no., group…" value="${esc(f.q || '')}" aria-label="Search">
-        <select id="mfac" aria-label="Faculty"><option value="">Faculty: all</option>${S.idx.faculty.map((x) => `<option value="${esc(x.key)}" ${f.fac === x.key ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
-        <select id="mgroup" aria-label="Group"><option value="">Group: all</option>${S.ds.groups.map((g) => `<option value="${esc(g.id)}" ${f.group === g.id ? 'selected' : ''}>${esc(g.id)}</option>`).join('')}</select></div>
+        <select id="mfac" aria-label="Faculty" ${role() === 'admin' ? '' : 'hidden'}><option value="">Faculty: all</option>${S.idx.faculty.map((x) => `<option value="${esc(x.key)}" ${f.fac === x.key ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+        <select id="mgroup" aria-label="Group"><option value="">Group: all</option>${visibleGroups().map((g) => `<option value="${esc(g.id)}" ${f.group === g.id ? 'selected' : ''}>${esc(g.id)}</option>`).join('')}</select></div>
       ${(S.ds.markIssues || []).length ? `<div class="callout warn" style="margin-bottom:14px">${plural(S.ds.markIssues.length, 'marking comment')} could not be fully recorded. <a href="#/review?tab=marking">Review problems</a></div>` : ''}
       <div class="card" style="padding:8px"><div id="marks-table"></div></div>`;
   }
@@ -1150,7 +1159,7 @@
     const f = S.filters.marks || {};
     const q = (f.q || '').toLowerCase().trim();
     const rows = [];
-    for (const g of groupsByFaculty()) {
+    for (const g of groupsByFaculty().filter((x) => inScope(x.id))) {
       if (f.group && g.id !== f.group) continue;
       if (f.fac && !(g.faculty && g.faculty.github.toLowerCase() === f.fac)) continue;
       for (const m of g.members) if (!q || [m.name, m.roll, m.github, g.id, g.title].join(' ').toLowerCase().includes(q)) rows.push({ member: m, group: g });
@@ -1254,8 +1263,7 @@
 
   function viewReports() {
     const pr = S.ds.pdfReports;
-    const stOnly = role() === 'student' ? student() : null;
-    const inScope = (g) => !stOnly || g.id === stOnly.group.id;
+    const inScopeG = (g) => inScope(g.id);
     const c = cfg();
     const finalDue = fmtDate(dueDate(c.totalWeeks));
     const status = !pr
@@ -1273,17 +1281,17 @@
       <p>Complete progress reports of every group and student in the department format — weekly activities, milestones, Git commit IDs, faculty remarks, marks and signature blocks.</p></div>
       ${me() && isCoordinator() && !DEMO ? `<div class="actions"><a class="btn" href="${esc(S.ds.repoUrl)}/actions/workflows/sync-and-deploy.yml" target="_blank" rel="noopener" title="Open the workflow and click 'Run workflow'">⟳ Regenerate PDFs now ↗</a></div>` : ''}</div>
       ${status}
-      <section class="card section" ${stOnly ? 'hidden' : ''}><div class="card-head"><h2>Combined reports</h2></div><div class="table-wrap"><table class="data"><tbody>
+      <section class="card section" ${role() === 'admin' ? '' : 'hidden'}><div class="card-head"><h2>Combined reports</h2></div><div class="table-wrap"><table class="data"><tbody>
         ${combined.map(([t, f, p]) => `<tr><td><strong>${t}</strong></td><td>${pdfLink(f)}</td><td><a href="${p}" target="_blank" rel="noopener">🖨 Print view</a></td></tr>`).join('')}
       </tbody></table></div></section>
       <section class="card"><div class="card-head"><h2>Group reports</h2><span class="muted small">Each includes the weekly group report, every member's individual progress, the marks table and milestones.</span></div>
         <div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Project</th><th>Faculty</th><th>PDF</th><th>Print</th></tr></thead><tbody>
-        ${groupsByFaculty().filter(inScope).map((g) => `<tr><td><a class="gid" href="${groupHref(g.id)}">${esc(g.id)}</a></td><td>${esc(g.title)}</td><td>${esc(groupFacultyName(g))}</td>
+        ${groupsByFaculty().filter(inScopeG).map((g) => `<tr><td><a class="gid" href="${groupHref(g.id)}">${esc(g.id)}</a></td><td>${esc(g.title)}</td><td>${esc(groupFacultyName(g))}</td>
           <td>${pdfLink(pdfFor((f) => f.kind === 'group' && f.group === g.id))}</td><td><a href="${printHref('group=' + encodeURIComponent(g.id))}" target="_blank" rel="noopener">🖨 Print view</a></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No groups registered yet.</td></tr>'}
         </tbody></table></div></section>
       <section class="card"><div class="card-head"><h2>Student reports</h2></div>
         <div class="table-wrap"><table class="data"><thead><tr><th>Roll no.</th><th>Student</th><th>Group</th><th>PDF</th><th>Print</th></tr></thead><tbody>
-        ${groupsByFaculty().filter(inScope).flatMap((g) => g.members.map((m) => `<tr><td>${esc(m.roll || '—')}</td><td>${esc(m.name)}</td><td><span class="gid">${esc(g.id)}</span></td>
+        ${groupsByFaculty().filter(inScopeG).flatMap((g) => g.members.map((m) => `<tr><td>${esc(m.roll || '—')}</td><td>${esc(m.name)}</td><td><span class="gid">${esc(g.id)}</span></td>
           <td>${pdfLink(pdfFor((f) => f.kind === 'student' && f.student === memberKey(m)))}</td><td><a href="${printHref('student=' + encodeURIComponent(memberKey(m)))}" target="_blank" rel="noopener">🖨 Print view</a></td></tr>`)).join('') || '<tr><td colspan="5" class="muted">No students yet.</td></tr>'}
         </tbody></table></div></section>`;
   }
@@ -1648,7 +1656,12 @@
     const ownIssue = (n) => { const x = S.idx.byIssue.get(Number(n)); return !!x && !!st && x.groupId === st.group.id; };
     const studentOk = st && (['', 'me', 'help', 'reports', 'submit'].includes(top) || (top === 'group' && parts[1] === st.group.id)
       || (top === 'report' && ownIssue(parts[1])) || (top === 'student' && st.group.members.some((x) => memberKey(x) === String(parts[1] || '').toLowerCase())));
+    const facultyOk = r !== 'faculty' || !['group', 'report', 'student'].includes(top)
+      || (top === 'group' && inScope(parts[1]))
+      || (top === 'report' && inScope((S.idx.byIssue.get(Number(parts[1])) || {}).groupId))
+      || (top === 'student' && inScope((S.idx.studentByKey.get(String(parts[1] || '').toLowerCase()) || {}).groupId));
     if (!r && top !== 'help') html = viewLogin();
+    else if (!facultyOk) html = `<div class="card gate"><h2>Not one of your groups</h2><p class="muted">Faculty can open only the groups assigned to them${myFaculty() ? ` (${myFaculty().groups.map(esc).join(', ')})` : ''}.</p><a class="btn primary" href="${myFaculty() ? facultyHref(myFaculty()) : '#/'}">Go to my dashboard</a></div>`;
     else if (r === 'student' && !studentOk) html = '<div class="card gate"><h2>Not available</h2><p class="muted">Students can see their own group\'s pages only.</p><a class="btn primary" href="#/me">Go to My tasks</a></div>';
     else switch (top) {
       case '': html = r === 'student' ? (location.replace('#/me'), '') : r === 'faculty' && myFaculty() ? (location.replace(facultyHref(myFaculty())), '') : viewOverview(); break;
@@ -1687,7 +1700,7 @@
       $$('[data-panel]', app).forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.tab; });
     }));
     const exp = $('#export-all', app);
-    if (exp) exp.onclick = () => exportCsv(S.ds.reports, `capstone-reports-${today()}.csv`);
+    if (exp) exp.onclick = () => exportCsv(S.ds.reports.filter((r) => inScope(r.groupId)), `capstone-reports-${today()}.csv`);
     if (top === 'groups') {
       const f = S.filters.groups;
       $('#q').addEventListener('input', (e) => { f.q = e.target.value; renderGroupList(); });
@@ -1702,7 +1715,7 @@
       const f = S.filters.students;
       $('#sq').addEventListener('input', (e) => { f.q = e.target.value; renderStudentTable(); });
       $('#sgroup').addEventListener('change', (e) => { f.group = e.target.value; renderStudentTable(); });
-      $('#export-indiv').onclick = () => exportCsv(S.ds.reports.filter((r) => r.type === 'individual'), `individual-reports-${today()}.csv`);
+      $('#export-indiv').onclick = () => exportCsv(S.ds.reports.filter((r) => r.type === 'individual' && inScope(r.groupId)), `individual-reports-${today()}.csv`);
       renderStudentTable();
     }
     if (top === 'review') {
