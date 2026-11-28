@@ -170,6 +170,7 @@ async function main() {
     }
   }
   delete ds._reactions;
+  ds.appVersion = process.env.APP_VERSION || null;
   for (const r of ds.reports) delete r.verifyHash;
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   fs.writeFileSync(out, JSON.stringify(ds, null, 1));

@@ -37,7 +37,14 @@ jobs:
       - name: Unit tests
         run: npm test
       - name: Prepare site
-        run: mkdir -p _site && cp -r web/. _site/ && node scripts/sample-data.js --out _site/sample-data.json
+        run: |
+          mkdir -p _site && cp -r web/. _site/ && node scripts/sample-data.js --out _site/sample-data.json
+          # version-stamp the app so browsers never keep running an outdated copy
+          V="${GITHUB_SHA::7}"
+          sed -i "s/__APP_VERSION__/$V/" _site/app.js
+          sed -i "s#app.js\"#app.js?v=$V\"#; s#styles.css\"#styles.css?v=$V\"#" _site/index.html
+          sed -i "s#print.js\"#print.js?v=$V\"#; s#print.css\"#print.css?v=$V\"#" _site/print.html
+          echo "APP_VERSION=$V" >> "$GITHUB_ENV"
       - name: Verify commits, post checks, build data.json
         run: node scripts/sync.js --out _site/data.json
         env:
