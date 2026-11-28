@@ -369,6 +369,8 @@ function renderBotComment(report, group, v, config) {
   const kind = report.type === 'weekly' ? 'Weekly group report' : 'Individual progress report';
   const rows = [];
   rows.push(['Registered group', group ? `${ok} ${md(group.id)} — ${md(group.title)}` : `${warn} ${md(report.groupId || '(blank)')} is not registered`]);
+  // Mentioning the assessing teacher makes GitHub notify (email) them about this submission.
+  if (group && group.faculty && GH_USER.test(group.faculty.github)) rows.push(['Assessing teacher', `@${group.faculty.github} (${md(group.faculty.name)}) — please review`]);
   rows.push(['Submitted by group member', report.flags.includes('not-member')
     ? `${warn} \`${md(report.author)}\` is not listed in ${md(report.groupId)}` : `${ok} \`${md(report.author)}\``]);
   if (report.flags.includes('invalid-week')) rows.push(['Week', `${warn} "${md(report.week)}" is not between 1 and ${config.totalWeeks}`]);
@@ -470,7 +472,8 @@ function isMember(group, login) {
 
 function verifyHash(r, g) {
   const flags = r.flags.filter((f) => !['commit-invalid', 'duplicate'].includes(f)).sort().join(',');
-  const key = [r.type, r.groupId, r.week, r.date, r.author, r.commitIds.join(','), g && g.repo ? g.repo.fullName.toLowerCase() : '', flags].join('|');
+  const key = [r.type, r.groupId, r.week, r.date, r.author, r.commitIds.join(','), g && g.repo ? g.repo.fullName.toLowerCase() : '', flags,
+    g && g.faculty ? g.faculty.github.toLowerCase() : ''].join('|');
   return crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
 }
 

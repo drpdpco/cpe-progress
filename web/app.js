@@ -1112,6 +1112,11 @@
         <div class="kpi"><div class="label">Submissions awaiting review</div><div class="value">${s.awaiting}</div></div>
         <div class="kpi"><div class="label">Marking problems</div><div class="value">${problems.length}</div><div class="sub">${problems.length ? 'see below' : 'none'}</div></div>
       </section>
+      ${!f.placeholder ? `<section class="card"><div class="card-head"><h2>🔔 Email notifications</h2>
+        <div class="actions"><a class="btn sm" href="https://github.com/settings/notifications" target="_blank" rel="noopener">Check my GitHub email settings ↗</a>
+        <a class="btn sm" href="${esc(S.ds.repoUrl)}" target="_blank" rel="noopener" title="On the page that opens, click Watch (top right) → All Activity">Open tracker repository ↗</a></div></div>
+        <p class="small" style="margin:0 0 6px">You are <strong>@mentioned</strong> automatically on every new submission from your groups, so GitHub emails <strong>${esc(f.github)}</strong> at the address on that GitHub account — no setup needed. Students are emailed when you review their work.</p>
+        <p class="small muted" style="margin:0">Not getting emails? In GitHub <em>Settings → Notifications</em>, make sure <em>Email</em> is ticked for “Participating, @mentions and custom”. To be emailed about <em>every</em> group's activity as well, open the tracker repository and click <strong>Watch → All Activity</strong> (top right of that GitHub page).</p></section>` : ''}
       ${problems.length ? `<section class="card"><div class="card-head"><h2>Marking problems</h2><span class="muted small">These marks were not recorded — fix the comment on GitHub (edit it) and they will be picked up.</span></div>${markIssuesList(problems)}</section>` : ''}
       ${s.groups.map((g) => `<section class="card"><div class="card-head"><h2><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span></a> ${esc(g.title)}</h2>
           <div class="actions">${canAssessGroup(g) ? `<button class="btn primary sm" data-marks="${esc(g.id)}" data-week="${suggestWeek(g)}">✎ Enter marks · week ${suggestWeek(g)}</button>` : ''}</div></div>

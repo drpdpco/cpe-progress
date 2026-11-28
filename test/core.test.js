@@ -274,3 +274,12 @@ test('admins key works like coordinators', () => {
   assert.deepEqual(core.facultyConfig({ admins: ['HOD'], coordinators: ['Old'] }).coordinators, ['hod', 'old']);
   assert.equal(core.canAssess({ user: { login: 'hod' }, author_association: 'NONE' }, null, { admins: ['HOD'] }), true);
 });
+
+test('bot comment mentions the assessing teacher (real usernames only)', () => {
+  const r = { type: 'weekly', groupId: 'G01', week: 1, dueDate: '2027-01-12', late: false, date: '2027-01-09', author: 'bob', flags: [] };
+  const v = { repo: 't/p', repoStatus: 'ok', commits: [], activity: null, checkedAt: 'x' };
+  const body = core.renderBotComment(r, { id: 'G01', title: 'P', faculty: { github: 'prof-a', name: 'Prof A' } }, v, config);
+  assert.match(body, /\| Assessing teacher \| @prof-a \(Prof A\) — please review \|/);
+  const none = core.renderBotComment(r, { id: 'G01', title: 'P', faculty: { github: 'FACULTY_2_GITHUB', name: 'X' } }, v, config);
+  assert.ok(!none.includes('Assessing teacher'));
+});
