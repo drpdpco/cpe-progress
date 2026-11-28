@@ -1720,7 +1720,7 @@
     }
     if (top === 'review') {
       const f = S.filters.review;
-      [['rguide', 'guide'], ['rtype', 'type'], ['rweek', 'week']].forEach(([id, k]) => $('#' + id).addEventListener('change', (e) => { f[k] = e.target.value; renderReview(); }));
+      [['rguide', 'guide'], ['rtype', 'type'], ['rweek', 'week']].forEach(([id, k]) => { const el = $('#' + id); if (el) el.addEventListener('change', (e) => { f[k] = e.target.value; renderReview(); }); });
       $('#review-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-rtab]'); if (b) { f.tab = b.dataset.rtab; renderReview(); } });
       renderReview();
     }
