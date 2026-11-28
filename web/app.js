@@ -1701,7 +1701,7 @@
     }));
     const exp = $('#export-all', app);
     if (exp) exp.onclick = () => exportCsv(S.ds.reports.filter((r) => inScope(r.groupId)), `capstone-reports-${today()}.csv`);
-    if (top === 'groups') {
+    if (top === 'groups' && $('#q')) {
       const f = S.filters.groups;
       $('#q').addEventListener('input', (e) => { f.q = e.target.value; renderGroupList(); });
       ['division', 'guide', 'domain', 'sort'].forEach((id) => $('#' + id).addEventListener('change', (e) => { f[id] = e.target.value; renderGroupList(); }));
@@ -1711,21 +1711,21 @@
       const b = $('#export-group', app);
       if (b) b.onclick = () => exportCsv(S.ds.reports.filter((r) => r.groupId === parts[1]), `${parts[1]}-reports-${today()}.csv`);
     }
-    if (top === 'students') {
+    if (top === 'students' && $('#sq')) {
       const f = S.filters.students;
       $('#sq').addEventListener('input', (e) => { f.q = e.target.value; renderStudentTable(); });
       $('#sgroup').addEventListener('change', (e) => { f.group = e.target.value; renderStudentTable(); });
       $('#export-indiv').onclick = () => exportCsv(S.ds.reports.filter((r) => r.type === 'individual' && inScope(r.groupId)), `individual-reports-${today()}.csv`);
       renderStudentTable();
     }
-    if (top === 'review') {
+    if (top === 'review' && $('#review-tabs')) {
       const f = S.filters.review;
       [['rguide', 'guide'], ['rtype', 'type'], ['rweek', 'week']].forEach(([id, k]) => { const el = $('#' + id); if (el) el.addEventListener('change', (e) => { f[k] = e.target.value; renderReview(); }); });
       $('#review-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-rtab]'); if (b) { f.tab = b.dataset.rtab; renderReview(); } });
       renderReview();
     }
-    if (top === 'submit') wireSubmit();
-    if (top === 'marks') {
+    if (top === 'submit' && $('#s-group')) wireSubmit();
+    if (top === 'marks' && $('#mq')) {
       const f = S.filters.marks || (S.filters.marks = {});
       $('#mq').addEventListener('input', (e) => { f.q = e.target.value; renderMarks(); });
       $('#mfac').addEventListener('change', (e) => { f.fac = e.target.value; renderMarks(); });
