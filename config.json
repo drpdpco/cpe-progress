@@ -12,12 +12,12 @@
   "finalMarksOutOf": 50,
   "admins": ["drpdpco", "profrhrathod"],
   "faculty": [
-    { "github": "rathodrh79-test", "name": "Faculty 1 (test account)", "groups": ["G01", "G02", "G03", "G04", "G05"] },
-    { "github": "FACULTY_2_GITHUB", "name": "Faculty 2", "groups": ["G06", "G07", "G08", "G09", "G10"] },
-    { "github": "FACULTY_3_GITHUB", "name": "Faculty 3", "groups": ["G11", "G12", "G13", "G14", "G15"] },
-    { "github": "FACULTY_4_GITHUB", "name": "Faculty 4", "groups": ["G16", "G17", "G18", "G19", "G20"] }
+    { "github": "profrhrathod", "name": "Shri R.H.Rathod", "groups": ["G01", "G02", "G03", "G04", "G05"] },
+    { "github": "FACULTY_2_GITHUB", "name": "Dr.G.R.Gosavi", "groups": ["G06", "G07", "G08", "G09", "G10", "G11"] },
+    { "github": "FACULTY_3_GITHUB", "name": "Ku.S.S.Patil", "groups": ["G12", "G13", "G14", "G15", "G16", "G17"] },
+    { "github": "rathodrh79-test", "name": "Shri RHR", "groups": ["G100"] }
   ],
-  "reportSignatures": ["Project Guide", "Project Coordinator", "Head of Department"],
+  "reportSignatures": ["Project Guide", "Project Coordinator", "Principal"],
   "milestones": [
     { "name": "Problem identification & literature survey", "from": 1, "to": 2 },
     { "name": "Requirement analysis (SRS)", "from": 2, "to": 3 },
