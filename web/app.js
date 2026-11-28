@@ -1054,7 +1054,7 @@
         </tbody></table></div></section>
       <section class="card section"><h2>Progress reports (PDF)</h2>
         <p>Complete progress reports for every group (weekly group reports, each member's individual progress, marks, milestones and signature blocks), every student, a consolidated marksheet and an all-groups file are generated as PDFs every night. After week ${esc(c.totalWeeks)} closes (${fmtDate(dueDate(c.totalWeeks))}) the nightly run produces the <strong>final</strong> reports. Download them from <a href="#/reports">Reports</a>, or use <em>🖨 Print</em> → <em>Save as PDF</em> any time.</p></section>
-      <section class="card section"><h2>Administration</h2>
+      <section class="card section" ${role() === 'admin' ? '' : 'hidden'}><h2>Administration</h2>
         <p>Semester settings live in <code>config.json</code> in the <a href="${esc(S.ds.repoUrl)}" target="_blank" rel="noopener">tracker repository</a>: semester dates (${fmtDate(c.semesterStart)}${c.semesterEnd ? ' – ' + fmtDate(c.semesterEnd) : ''}), number of weeks (${esc(c.totalWeeks)}), grace days (${esc(c.graceDays)}), faculty GitHub usernames and the milestone list. Commit a change and the dashboard is rebuilt within a few minutes. The data also refreshes nightly.</p>
         <p class="muted small">Data last generated ${fmtDateTime(S.ds.generatedAt)}. <a href="?demo#/">Explore the demo with sample data</a>.</p></section>`;
   }
@@ -1125,9 +1125,9 @@
       </section>
       ${!f.placeholder ? `<section class="card"><div class="card-head"><h2>🔔 Email notifications</h2>
         <div class="actions"><a class="btn sm" href="https://github.com/settings/notifications" target="_blank" rel="noopener">Check my GitHub email settings ↗</a>
-        <a class="btn sm" href="${esc(S.ds.repoUrl)}" target="_blank" rel="noopener" title="On the page that opens, click Watch (top right) → All Activity">Open tracker repository ↗</a></div></div>
+</div></div>
         <p class="small" style="margin:0 0 6px">You are <strong>@mentioned</strong> automatically on every new submission from your groups, so GitHub emails <strong>${esc(f.github)}</strong> at the address on that GitHub account — no setup needed. Students are emailed when you review their work.</p>
-        <p class="small muted" style="margin:0">Not getting emails? In GitHub <em>Settings → Notifications</em>, make sure <em>Email</em> is ticked for “Participating, @mentions and custom”. To be emailed about <em>every</em> group's activity as well, open the tracker repository and click <strong>Watch → All Activity</strong> (top right of that GitHub page).</p></section>` : ''}
+        <p class="small muted" style="margin:0">Not getting emails? In GitHub <em>Settings → Notifications</em>, make sure <em>Email</em> is ticked for “Participating, @mentions and custom”.</p></section>` : ''}
       ${problems.length ? `<section class="card"><div class="card-head"><h2>Marking problems</h2><span class="muted small">These marks were not recorded — fix the comment on GitHub (edit it) and they will be picked up.</span></div>${markIssuesList(problems)}</section>` : ''}
       ${s.groups.map((g) => `<section class="card"><div class="card-head"><h2><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span></a> ${esc(g.title)}</h2>
           <div class="actions">${canAssessGroup(g) ? `<button class="btn primary sm" data-marks="${esc(g.id)}" data-week="${suggestWeek(g)}">✎ Enter marks · week ${suggestWeek(g)}</button>` : ''}</div></div>
@@ -1272,7 +1272,7 @@
       ? `<div class="callout warn">No PDF files have been generated yet. They are created automatically every night (00:00 IST). Meanwhile, use <strong>🖨 Print</strong> and choose <em>Save as PDF</em>.</div>`
       : `<div class="callout ${pr.final ? '' : 'warn'}"><strong>${pr.final ? 'Final reports' : (pr.week ? `Provisional reports — up to week ${esc(pr.week)}` : 'Provisional reports — semester not started yet')}</strong> · generated ${fmtDateTime(pr.generatedAt)}.
           ${pr.final ? 'The semester is complete; these are the end-of-semester reports.' : `Reports are regenerated every night. The <strong>final</strong> reports are produced automatically after week ${c.totalWeeks} closes (${finalDue}).`}
-          <a href="${esc(pr.releaseUrl)}" target="_blank" rel="noopener">All files on GitHub ↗</a></div>`;
+          ${role() === 'admin' ? `<a href="${esc(pr.releaseUrl)}" target="_blank" rel="noopener">All files on GitHub ↗</a>` : ''}</div>`;
     const pdfLink = (f) => (f && safeUrl(f.url) ? `<a href="${esc(f.url)}">📄 PDF</a> <span class="muted small">${Math.round(f.size / 1024)} KB</span>` : '<span class="muted">—</span>');
     const combined = [
       ['All groups — complete progress reports', pdfFor((f) => f.name === 'all-groups-progress-reports.pdf'), printHref('all=groups')],
@@ -1808,7 +1808,7 @@
     $('#demo-banner').hidden = !DEMO;
     renderUserBox();
     $('#footer').innerHTML = `<span>${esc(c.institute)} · ${esc(c.courseName)} · Semester ${esc(c.semester)} · ${esc(c.academicYear)}</span>
-      <span>Data from <a href="${esc(S.ds.repoUrl)}/issues" target="_blank" rel="noopener">GitHub issues</a> · updated ${rel(S.ds.generatedAt)}${DEMO ? ' · <strong>sample data</strong>' : ''}</span>`;
+      <span>Updated ${rel(S.ds.generatedAt)}${DEMO ? ' · <strong>sample data</strong>' : ''}</span>`;
     route();
   }
   load();
