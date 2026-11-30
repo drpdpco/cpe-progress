@@ -142,6 +142,43 @@ in sync automatically, so you can also filter reports directly in the GitHub Iss
 The sync runs on every issue/comment event, on every push, nightly at 00:00 IST, and manually via
 *Actions → Sync reports & deploy dashboard → Run workflow*.
 
+### Editing or removing a group
+
+- **Edit** (wrong member username, repository URL, title…): group page → **Edit registration ↗**, or open the
+  registration issue on GitHub → **⋯ → Edit** → fix → **Update comment**. Only the person who registered the
+  group and the admin can edit it. Do **not** change the group number after students have submitted reports —
+  remove the group and register it again instead.
+- **Remove:** registration issue → **Close issue ▾ → Close as not planned**. **Restore:** **Reopen issue**.
+
+## Starting a new batch (next academic year)
+
+The tracker holds one batch per repository. Keep the finished batch as a permanent archive and start the
+new batch in a fresh copy — students keep the same dashboard link.
+
+**When the semester is over** (after the final PDF reports have been generated):
+
+1. Download the final PDFs from the dashboard's **Reports** page (they also stay on GitHub).
+2. Rename this repository for the archive: **Settings → General → Repository name** →
+   `cpe-progress-2026-27`. Its dashboard moves to `https://drpdpco.github.io/cpe-progress-2026-27/`.
+3. Freeze it: **Actions → Sync reports & deploy dashboard → ⋯ → Disable workflow**.
+
+**For the new batch:**
+
+4. On the archived repository click **Use this template → Create a new repository**, name it
+   **`cpe-progress`**, **Public**. (This repository is already marked as a template.) The copy has all the
+   code, forms and automation but none of the old submissions.
+5. In the new repository: **Settings → Pages → Source: GitHub Actions**.
+6. Edit **`config.json`**: `semesterStart`, `semesterEnd`, `academicYear`, the `faculty` list with group
+   allocation, `admins`, and milestones if they change. Commit — the dashboard is live again at
+   `https://drpdpco.github.io/cpe-progress/`.
+7. New groups register as before. Faculty keep their GitHub accounts and sign-in keys.
+
+| | Finished batch | New batch |
+|---|---|---|
+| Repository | `drpdpco/cpe-progress-2026-27` (archived, workflow disabled) | `drpdpco/cpe-progress` |
+| Dashboard | `drpdpco.github.io/cpe-progress-2026-27` | `drpdpco.github.io/cpe-progress` (unchanged) |
+| Data | Frozen: submissions, reviews, marks, final PDFs | Starts empty |
+
 ## Development
 
 Requires Node.js 20+ (no npm dependencies).

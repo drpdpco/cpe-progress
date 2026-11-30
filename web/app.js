@@ -1543,6 +1543,7 @@
         <a class="btn sm" href="${esc(repo)}/actions/workflows/sync-and-deploy.yml" target="_blank" rel="noopener">⟳ Run sync / regenerate PDFs ↗</a>
         <a class="btn sm" href="${esc(repo)}/issues" target="_blank" rel="noopener">All submissions on GitHub ↗</a>
         <a class="btn sm" href="#/faculty">Faculty dashboards</a><a class="btn sm" href="#/reports">PDF reports</a>
+        <a class="btn sm" href="${esc(repo)}#starting-a-new-batch-next-academic-year" target="_blank" rel="noopener">📘 New batch checklist ↗</a>
       </div></section>`;
   }
 
