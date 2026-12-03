@@ -14,7 +14,7 @@
   "faculty": [
     { "github": "profrhrathod", "name": "Shri R.H.Rathod", "groups": ["G01", "G02", "G03", "G04", "G05"] },
     { "github": "FACULTY_2_GITHUB", "name": "Dr.G.R.Gosavi", "groups": ["G06", "G07", "G08", "G09", "G10", "G11"] },
-    { "github": "FACULTY_3_GITHUB", "name": "Ku.S.S.Patil", "groups": ["G12", "G13", "G14", "G15", "G16", "G17"] },
+    { "github": "SumeghaP", "name": "Ku.S.S.Patil", "groups": ["G12", "G13", "G14", "G15", "G16", "G17"] },
     { "github": "profrhrathod1970", "name": "Shri G.P.Datir", "groups": ["G100"] }
   ],
   "reportSignatures": ["Project Guide", "Project Coordinator", "Principal"],
