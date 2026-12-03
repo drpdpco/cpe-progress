@@ -735,7 +735,7 @@
       ${role() === 'admin' ? `<a class="btn primary" href="${esc(newIssueUrl('1-group-registration.yml'))}" target="_blank" rel="noopener">+ Register group ↗</a>` : ''}</div></div>
       <div class="filters">
         <input type="search" id="q" placeholder="Search group no., title, member, roll no., faculty…" value="${esc(f.q || '')}" aria-label="Search groups">
-        ${sel('division', 'Division', opts('division'))}${facSelect('guide', f.guide)}${sel('domain', 'Domain', opts('domain'))}
+        ${sel('division', 'Division', opts('division'))}${role() === 'admin' ? facSelect('guide', f.guide) : ''}${sel('domain', 'Domain', opts('domain'))}
         <select id="sort" aria-label="Sort"><option value="id">Sort: group no.</option><option value="behind" ${f.sort === 'behind' ? 'selected' : ''}>Sort: most behind</option><option value="recent" ${f.sort === 'recent' ? 'selected' : ''}>Sort: latest activity</option></select>
       </div>
       <div id="group-list"></div>`;
@@ -744,7 +744,7 @@
   function renderGroupList() {
     const f = S.filters.groups;
     const q = (f.q || '').toLowerCase().trim();
-    let list = visibleGroups().filter((g) => (!f.division || g.division === f.division) && (!f.guide || (g.faculty && g.faculty.github.toLowerCase() === f.guide)) && (!f.domain || g.domain === f.domain)
+    let list = visibleGroups().filter((g) => (!f.division || g.division === f.division) && (role() !== 'admin' || !f.guide || (g.faculty && g.faculty.github.toLowerCase() === f.guide)) && (!f.domain || g.domain === f.domain)
       && (!q || [g.id, g.title, groupFacultyName(g), g.domain, g.abstract, ...g.members.flatMap((m) => [m.name, m.roll, m.github])].join(' ').toLowerCase().includes(q)));
     const stats = new Map(list.map((g) => [g.id, groupStats(g)]));
     if (f.sort === 'behind') list = [...list].sort((a, b) => (stats.get(a.id).dueDone - stats.get(a.id).due) - (stats.get(b.id).dueDone - stats.get(b.id).due));
@@ -915,7 +915,7 @@
     const f = S.filters.review;
     const base = canonical(S.ds.reports).filter((r) => inScope(r.groupId)).filter((r) => {
       const g = S.idx.groups.get(r.groupId);
-      return (!f.guide || (g && g.faculty && g.faculty.github.toLowerCase() === f.guide)) && (!f.type || r.type === f.type) && (!f.week || String(r.week) === String(f.week));
+      return (role() !== 'admin' || !f.guide || (g && g.faculty && g.faculty.github.toLowerCase() === f.guide)) && (!f.type || r.type === f.type) && (!f.week || String(r.week) === String(f.week));
     });
     const bad = (r) => r.flags.some((x) => FLAG_TEXT[x] && FLAG_TEXT[x][0] === 'bad');
     const tabs = {
@@ -926,7 +926,7 @@
       reviewed: ['Approved', base.filter((r) => r.review && r.review.status === 'approved')],
       all: ['All', base],
     };
-    const mi = (S.ds.markIssues || []).filter((x) => inScope(x.groupId) || (me() && String(x.by).toLowerCase() === me().login.toLowerCase())).filter((x) => { const g = S.idx.groups.get(x.groupId); return !f.guide || (g && g.faculty && g.faculty.github.toLowerCase() === f.guide) || String(x.by).toLowerCase() === f.guide; });
+    const mi = (S.ds.markIssues || []).filter((x) => inScope(x.groupId) || (me() && String(x.by).toLowerCase() === me().login.toLowerCase())).filter((x) => { const g = S.idx.groups.get(x.groupId); return role() !== 'admin' || !f.guide || (g && g.faculty && g.faculty.github.toLowerCase() === f.guide) || String(x.by).toLowerCase() === f.guide; });
     if (mi.length) tabs.marking = ['Marking problems', mi];
     if (S.ds.rejected.length && role() === 'admin') tabs.rejected = ['Rejected issues', S.ds.rejected];
     if (!tabs[f.tab]) f.tab = 'pending';
@@ -1164,7 +1164,7 @@
     const rows = [];
     for (const g of groupsByFaculty().filter((x) => inScope(x.id))) {
       if (f.group && g.id !== f.group) continue;
-      if (f.fac && !(g.faculty && g.faculty.github.toLowerCase() === f.fac)) continue;
+      if (role() === 'admin' && f.fac && !(g.faculty && g.faculty.github.toLowerCase() === f.fac)) continue;
       for (const m of g.members) if (!q || [m.name, m.roll, m.github, g.id, g.title].join(' ').toLowerCase().includes(q)) rows.push({ member: m, group: g });
     }
     return rows;
@@ -1747,7 +1747,7 @@
     if (top === 'groups' && $('#q')) {
       const f = S.filters.groups;
       $('#q').addEventListener('input', (e) => { f.q = e.target.value; renderGroupList(); });
-      ['division', 'guide', 'domain', 'sort'].forEach((id) => $('#' + id).addEventListener('change', (e) => { f[id] = e.target.value; renderGroupList(); }));
+      ['division', 'guide', 'domain', 'sort'].forEach((id) => { const el = $('#' + id); if (el) el.addEventListener('change', (e) => { f[id] = e.target.value; renderGroupList(); }); });
       renderGroupList();
     }
     if (top === 'group') {
