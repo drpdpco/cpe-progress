@@ -123,6 +123,9 @@ async function main() {
   if (!only || only === 'combined') {
     if (ds.groups.length) jobs.push({ name: 'all-groups-progress-reports.pdf', kind: 'combined', title: 'All groups — progress reports', q: 'all=groups' });
     if (ds.groups.length) jobs.push({ name: 'consolidated-marksheet.pdf', kind: 'combined', title: 'Consolidated marksheet', q: 'marksheet=1' });
+    const facs = new Map();
+    for (const gr of ds.groups) if (gr.faculty) facs.set(gr.faculty.github.toLowerCase(), gr.faculty);
+    for (const [key, f] of facs) jobs.push({ name: `marksheet-${safe(f.github)}.pdf`, kind: 'faculty-marksheet', faculty: key, title: `Marksheet — ${f.name}`, q: `marksheet=1&faculty=${encodeURIComponent(key)}` });
   }
   for (const g of ds.groups) {
     if (!only || only === 'groups') jobs.push({ name: `${safe(g.id)}-progress-report.pdf`, kind: 'group', group: g.id, title: `${g.id} — ${g.title}`, q: `group=${encodeURIComponent(g.id)}` });
@@ -140,7 +143,7 @@ async function main() {
   try {
     for (const j of jobs) {
       const size = await render(page, `${base}?${j.q}${demo ? '&demo' : ''}`, path.join(out, j.name));
-      done.push({ name: j.name, kind: j.kind, group: j.group || null, student: j.student || null, title: j.title, size });
+      done.push({ name: j.name, kind: j.kind, group: j.group || null, student: j.student || null, faculty: j.faculty || null, title: j.title, size });
       process.stdout.write('.');
     }
   } finally {

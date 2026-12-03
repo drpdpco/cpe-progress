@@ -198,9 +198,16 @@
       ${footer({ 'Project Guide': guideOf(g) })}</section>`;
   }
 
-  function marksheetReport() {
+  function marksheetReport(facultyKey) {
+    const groups = facultyKey ? D.groups.filter((g) => g.faculty && g.faculty.github.toLowerCase() === facultyKey) : D.groups;
+    if (facultyKey) {
+      const fname = facultyName(facultyKey);
+      return `<section class="page">${header(`Marksheet — ${fname}`)}
+        ${groups.length ? marksTable(groups.flatMap((g) => g.members.map((m) => ({ m, group: g })))) : '<p>No registered groups are assigned to this faculty member yet.</p>'}
+        ${footer({ 'Project Guide': fname })}</section>`;
+    }
     const rows = [];
-    for (const g of D.groups) for (const m of g.members) rows.push({ m, group: g });
+    for (const g of groups) for (const m of g.members) rows.push({ m, group: g });
     const byFaculty = new Map();
     for (const r of rows) {
       const k = guideOf(r.group);
@@ -243,8 +250,9 @@
         html = D.groups.flatMap((g) => g.members.map((m) => studentReport(m, g))).join('');
         title = 'All Students – Individual Progress Reports';
       } else if (q.has('marksheet')) {
-        html = marksheetReport();
-        title = 'Consolidated Marksheet';
+        const fk = (q.get('faculty') || '').toLowerCase() || null;
+        html = marksheetReport(fk);
+        title = fk ? `Marksheet – ${facultyName(fk)}` : 'Consolidated Marksheet';
       } else {
         throw new Error('Nothing selected — open this page from the dashboard.');
       }

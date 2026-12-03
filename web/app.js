@@ -1117,7 +1117,7 @@
     return `<div class="page-head"><div><div class="eyebrow"><a href="#/faculty">Faculty</a> / ${esc(f.name)}</div>
       <h1 style="display:flex;gap:12px;align-items:center">${avatar(f.name)} ${esc(f.name)}</h1>
       <p>${f.placeholder ? '<span class="chip warn">GitHub username not set in config.json — marks from this faculty cannot be accepted yet</span>' : `GitHub <strong>${esc(f.github)}</strong> · `}Assessing ${plural(s.groups.length, 'group')}, ${plural(s.students, 'student')}.</p></div>
-      <div class="actions"><button class="btn" id="export-fac-marks">⬇ Marks CSV</button><button class="btn" onclick="window.print()">🖨 Print</button></div></div>
+      <div class="actions"><button class="btn" id="export-fac-marks">⬇ Marks CSV</button>${marksheetButtons(f.key)}</div></div>
       <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
         <div class="kpi"><div class="label">Groups / students</div><div class="value">${s.groups.length} / ${s.students}</div></div>
         <div class="kpi"><div class="label">Marks entered</div><div class="value">${s.mp.need ? pct(s.mp.have, s.mp.need) + '%' : '—'}</div><div class="sub">${s.mp.have} of ${s.mp.need} student-weeks due</div></div>
@@ -1150,7 +1150,7 @@
     const f = S.filters.marks || (S.filters.marks = {});
     return `<div class="page-head"><div><div class="eyebrow">Assessment</div><h1>Marksheet</h1>
       <p>Weekly marks given by the assessing faculty, out of ${maxWeek()} per week. Total out of ${maxTotal()}, final scaled to ${finalOutOf()}. Unmarked weeks count as zero in the total.</p></div>
-      <div class="actions"><button class="btn" id="export-marks">⬇ Export marksheet (CSV)</button>${reportButtons({ pdf: pdfFor((f) => f.name === 'consolidated-marksheet.pdf'), print: printHref('marksheet=1'), label: 'marksheet' })}</div></div>
+      <div class="actions"><button class="btn" id="export-marks">⬇ Export marksheet (CSV)</button>${marksheetButtons(myMarksheetKey())}</div></div>
       <div class="filters"><input type="search" id="mq" placeholder="Search name, roll no., group…" value="${esc(f.q || '')}" aria-label="Search">
         <select id="mfac" aria-label="Faculty" ${role() === 'admin' ? '' : 'hidden'}><option value="">Faculty: all</option>${S.idx.faculty.map((x) => `<option value="${esc(x.key)}" ${f.fac === x.key ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
         <select id="mgroup" aria-label="Group"><option value="">Group: all</option>${visibleGroups().map((g) => `<option value="${esc(g.id)}" ${f.group === g.id ? 'selected' : ''}>${esc(g.id)}</option>`).join('')}</select></div>
@@ -1264,6 +1264,13 @@
     return `${pdf && safeUrl(pdf.url) ? `<a class="btn" href="${esc(pdf.url)}" title="${S.ds.pdfReports.final ? 'Final' : 'Provisional'} PDF generated ${fmtDateTime(S.ds.pdfReports.generatedAt)}">📄 PDF ${label}</a>` : ''}<a class="btn" href="${print}" target="_blank" rel="noopener">🖨 Print ${label}</a>`;
   }
 
+  /** Marksheet buttons: a faculty member's own marksheet, or the department-wide one for admins. */
+  function marksheetButtons(facKey) {
+    if (facKey) return reportButtons({ pdf: pdfFor((f) => f.kind === 'faculty-marksheet' && f.faculty === facKey), print: printHref('marksheet=1&faculty=' + encodeURIComponent(facKey)), label: 'marksheet' });
+    return reportButtons({ pdf: pdfFor((f) => f.name === 'consolidated-marksheet.pdf'), print: printHref('marksheet=1'), label: 'marksheet' });
+  }
+  const myMarksheetKey = () => (role() === 'faculty' && me() ? me().login.toLowerCase() : null);
+
   function viewReports() {
     const pr = S.ds.pdfReports;
     const inScopeG = (g) => inScope(g.id);
@@ -1275,16 +1282,18 @@
           ${pr.final ? 'The semester is complete; these are the end-of-semester reports.' : `Reports are regenerated every night. The <strong>final</strong> reports are produced automatically after week ${c.totalWeeks} closes (${finalDue}).`}
           ${role() === 'admin' ? `<a href="${esc(pr.releaseUrl)}" target="_blank" rel="noopener">All files on GitHub ↗</a>` : ''}</div>`;
     const pdfLink = (f) => (f && safeUrl(f.url) ? `<a href="${esc(f.url)}">📄 PDF</a> <span class="muted small">${Math.round(f.size / 1024)} KB</span>` : '<span class="muted">—</span>');
-    const combined = [
+    const facSheet = (f) => [`Marksheet — ${esc(f.name)}`, pdfFor((x) => x.kind === 'faculty-marksheet' && x.faculty === f.key), printHref('marksheet=1&faculty=' + encodeURIComponent(f.key))];
+    const combined = role() === 'admin' ? [
       ['All groups — complete progress reports', pdfFor((f) => f.name === 'all-groups-progress-reports.pdf'), printHref('all=groups')],
       ['Consolidated marksheet (all students)', pdfFor((f) => f.name === 'consolidated-marksheet.pdf'), printHref('marksheet=1')],
       ['All students — individual progress reports', null, printHref('all=students')],
-    ];
+      ...S.idx.faculty.filter((f) => groupsOfFaculty(f).length).map(facSheet),
+    ] : role() === 'faculty' && myFaculty() ? [facSheet(myFaculty())] : [];
     return `<div class="page-head"><div><div class="eyebrow">End of semester</div><h1>Progress reports</h1>
       <p>Complete progress reports of every group and student in the department format — weekly activities, milestones, Git commit IDs, faculty remarks, marks and signature blocks.</p></div>
       ${me() && isCoordinator() && !DEMO ? `<div class="actions"><a class="btn" href="${esc(S.ds.repoUrl)}/actions/workflows/sync-and-deploy.yml" target="_blank" rel="noopener" title="Open the workflow and click 'Run workflow'">⟳ Regenerate PDFs now ↗</a></div>` : ''}</div>
       ${status}
-      <section class="card section" ${role() === 'admin' ? '' : 'hidden'}><div class="card-head"><h2>Combined reports</h2></div><div class="table-wrap"><table class="data"><tbody>
+      <section class="card section" ${combined.length ? '' : 'hidden'}><div class="card-head"><h2>${role() === 'admin' ? 'Combined reports' : 'My marksheet'}</h2></div><div class="table-wrap"><table class="data"><tbody>
         ${combined.map(([t, f, p]) => `<tr><td><strong>${t}</strong></td><td>${pdfLink(f)}</td><td><a href="${p}" target="_blank" rel="noopener">🖨 Print view</a></td></tr>`).join('')}
       </tbody></table></div></section>
       <section class="card"><div class="card-head"><h2>Group reports</h2><span class="muted small">Each includes the weekly group report, every member's individual progress, the marks table and milestones.</span></div>
