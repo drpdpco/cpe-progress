@@ -1062,11 +1062,8 @@
 
   // ------------------------------------------------------- student guide --
   const GUIDE_VIDEOS = [
-    ['Complete Git and GitHub Tutorial for Beginners', 'Apna College', 'Hindi · 1 h 14 min', 'https://www.youtube.com/watch?v=Ez8F0nW6S-w', true],
-    ['Complete git and Github course in Hindi', 'Chai aur Code', 'Hindi · 2 h 54 min', 'https://www.youtube.com/watch?v=q8EevlEpQ2A'],
-    ['Git & GitHub Tutorial For Beginners In Hindi', 'CodeWithHarry', 'Hindi · 1 h 15 min', 'https://www.youtube.com/watch?v=gwWKnnCMQ5c'],
-    ['Git and GitHub for Beginners – Crash Course', 'freeCodeCamp', 'English · 1 h 08 min', 'https://www.youtube.com/watch?v=RGOj5yH7evk'],
-    ['Git and GitHub Tutorial for Beginners', 'Kevin Stratvert', 'English · 46 min', 'https://www.youtube.com/watch?v=tRZGeaHPoaw'],
+    ['CPE Progress Tracking for SLA', 'rathod_sir', 'Recorded live session · 55 min', 'https://www.youtube.com/live/Mw4pH75c-eQ', true],
+    ['Complete Git and GitHub Tutorial for Beginners', 'Apna College', 'Hindi · 1 h 14 min', 'https://www.youtube.com/watch?v=Ez8F0nW6S-w'],
   ];
 
   /** Step-by-step GitHub guide for students; personalised when a student is signed in. */
@@ -1135,8 +1132,8 @@
           <tr><td>You submitted the same week twice</td><td>The latest one counts; the older one is marked <em>Duplicate</em>.</td><td>Nothing to do — or ask your teacher to remove the extra one.</td></tr>
         </tbody></table></div></section>
 
-      <section class="card section" id="g-videos"><h2>Part D — Learn GitHub (videos)</h2>
-        <p class="muted small">Full beginner courses on YouTube. Start with the first one; focus on creating a repository, <code>clone</code>, <code>commit</code>, <code>push</code> and collaborators.</p>
+      <section class="card section" id="g-videos"><h2>Part D — Videos</h2>
+        <p class="muted small">Watch the session on CPE progress tracking first. Then, if you are new to Git, watch the beginner course — focus on creating a repository, <code>clone</code>, <code>commit</code>, <code>push</code> and collaborators.</p>
         <div class="table-wrap"><table class="data"><tbody>${GUIDE_VIDEOS.map(([t, ch, meta, url, first]) => `<tr><td>${ext(url, `${esc(t)} ↗`)}${first ? ' <span class="chip ok">Start here</span>' : ''}</td><td>${esc(ch)}</td><td class="muted small">${esc(meta)}</td></tr>`).join('')}</tbody></table></div></section>
       <p class="muted small no-print" style="margin-top:16px">How reports, reviews and marks work: <a href="#/help">Help</a>.</p>`;
   }
