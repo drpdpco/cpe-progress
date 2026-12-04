@@ -36,7 +36,7 @@ The dashboard opens on a login page with three options:
 |---|---|---|---|
 | **Admin** | Project coordinator / HOD (`admins` in `config.json`) | GitHub account (sign-in key) | Overview + admin panel: semester settings, faculty/group allocation, links to edit `config.json`, run the sync, PDFs |
 | **Faculty** | Assessing teachers (`faculty` in `config.json`) | GitHub account (sign-in key) | Their own dashboard: review submissions, remarks, marks |
-| **Group** | Students | Select group number + type GitHub username | **My tasks**: submit the week's individual task and the group report, see review status, remarks and marks |
+| **Group** | Students | Select group number + type GitHub username | **My tasks**: a week picker and two tabs — *My individual task* and *Group report* — with review status, remarks and marks |
 
 Students are identified by their GitHub username, which must be listed in their group's registration. The
 submission itself is made on GitHub (the dashboard opens the form with everything pre-filled), so GitHub
@@ -48,8 +48,14 @@ each role sees and does, not who can read the data.
 
 1. **Register your group once** — *Issues → New issue → Register project group*: group number, title,
    repository URL and every member as `Roll number | Full name | GitHub username`.
-2. **Every week**, any member submits the **Weekly group report**, and **every student** submits their own
-   **Individual task submission** from their own GitHub account. The dashboard's *Submit* page pre-fills the forms.
+2. **Every week**, **every student** submits their own **Individual task submission** from their own GitHub
+   account (*My tasks → 👤 My individual task*), and **one member** (usually the group leader) submits the
+   **Weekly group report** (*My tasks → 👥 Group report*). The dashboard pre-fills the forms on GitHub.
+   **The group report is locked once one member has submitted it:** the other members see it as 🔒 Locked
+   and can't submit another one for that week. The site checks GitHub just before opening the form, and the bot
+   enforces the same rule: a later group report for that week by another member is marked *not counted*.
+   Only the member who submitted it can change it, by editing the issue. If they can't, the teacher removes it
+   (`/remove`) and the week opens again.
 3. Put the commit SHAs from your project repo in **Git commit IDs** (`git log --oneline`).
 4. Within a couple of minutes a bot comments with the checks (✅ commit found, ⚠️ late, …).
    **Edit the issue** to fix mistakes — never open a duplicate.

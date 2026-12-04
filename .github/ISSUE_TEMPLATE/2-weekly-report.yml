@@ -6,8 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Submit **one report per week for your group** — **any member** of the group can submit it. Each student also submits their own **Individual task submission**.
-        Made a mistake, or your teacher asked for a revision? **Edit the issue** instead of opening a new one — the automated checks re-run.
+        Submit **one report per week for your group**, by **one member** (usually the group leader). Each student also submits their own **Individual task submission**.
+        **Once one member has submitted the week's group report, it is locked for the others:** a later group report for the same week by another member is not counted.
+        Made a mistake, or your teacher asked for a revision? The member who submitted it **edits the issue** instead of opening a new one — the automated checks re-run.
         A bot verifies every commit ID against your group's repository within a minute or two.
 
         **Project milestones**

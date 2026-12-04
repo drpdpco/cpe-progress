@@ -395,6 +395,7 @@ const FLAG_TEXT = {
   'commit-invalid': 'One or more commit IDs were not found in the repository',
   late: 'Submitted after the due date',
   duplicate: 'Superseded by a newer submission for the same week',
+  'group-taken': 'The group report for this week was already submitted by another member',
 };
 
 function renderBotComment(report, group, v, config) {
@@ -407,6 +408,10 @@ function renderBotComment(report, group, v, config) {
   if (group && group.faculty && GH_USER.test(group.faculty.github)) rows.push(['Assessing teacher', `@${group.faculty.github} (${md(group.faculty.name)}) — please review`]);
   rows.push(['Submitted by group member', report.flags.includes('not-member')
     ? `${warn} \`${md(report.author)}\` is not listed in ${md(report.groupId)}` : `${ok} \`${md(report.author)}\``]);
+  if (report.takenBy) {
+    rows.push(['Group report for this week', `❌ already submitted by \`${md(report.takenBy)}\` in #${report.takenIssue}, so this one is **not counted**. ` +
+      `Only \`${md(report.takenBy)}\` can change the group report, by editing #${report.takenIssue}.`]);
+  }
   if (report.flags.includes('invalid-week')) rows.push(['Week', `${warn} "${md(report.week)}" is not between 1 and ${config.totalWeeks}`]);
   else rows.push(['Week / due date', `${report.late ? warn : ok} Week ${report.week} · due ${report.dueDate} · ${report.late ? '**late**' : 'on time'}`]);
   rows.push(['Report date', report.date ? `${ok} ${report.date}` : `${warn} could not read "${md(report.rawDate)}"`]);
@@ -507,7 +512,7 @@ function isMember(group, login) {
 function verifyHash(r, g) {
   const flags = r.flags.filter((f) => !['commit-invalid', 'duplicate'].includes(f)).sort().join(',');
   const key = [r.type, r.groupId, r.week, r.date, r.author, r.commitIds.join(','), g && g.repo ? g.repo.fullName.toLowerCase() : '', flags,
-    g && g.faculty ? g.faculty.github.toLowerCase() : ''].join('|');
+    g && g.faculty ? g.faculty.github.toLowerCase() : '', ...(r.takenBy ? [r.takenBy.toLowerCase(), r.takenIssue] : [])].join('|');
   return crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
 }
 
@@ -584,7 +589,23 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
     else { r.dueDate = weekDueDate(config, r.week); r.late = isLate(r.createdAt, r.dueDate, config.timezone); if (r.late) r.flags.push('late'); }
     if (!r.date) r.flags.push('invalid-date');
     if (!r.commitIds.length) r.flags.push('no-commits');
+  }
 
+  // Group report lock: the first group member to submit a week's group report holds it. Later group
+  // reports for that week by anyone else are not counted (flag 'group-taken'); the holder changes it by editing.
+  const keyOf = (r) => (r.type === 'weekly' ? `w|${r.groupId}|${r.week}` : `i|${r.groupId}|${r.author.toLowerCase()}|${r.week}`);
+  const holder = new Map();
+  for (const r of [...reports].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))) {
+    if (r.type !== 'weekly' || r.flags.some((f) => ['unknown-group', 'not-member', 'invalid-week'].includes(f))) continue;
+    if (!holder.has(keyOf(r))) holder.set(keyOf(r), r);
+  }
+  for (const r of reports) {
+    const h = r.type === 'weekly' && holder.get(keyOf(r));
+    if (h && h.author.toLowerCase() !== r.author.toLowerCase()) { r.flags.push('group-taken'); r.takenBy = h.author; r.takenIssue = h.issue; }
+  }
+
+  for (const r of reports) {
+    const g = groupMap.get(r.groupId);
     r.verifyHash = verifyHash(r, g);
     const bot = r._bot && r._bot.hash === r.verifyHash ? r._bot : null;
     delete r._bot;
@@ -603,10 +624,11 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
     if (r.verification === 'failed') r.flags.push('commit-invalid');
   }
 
-  // Duplicates: newest submission for the same group/week (or student/week) wins.
-  const keyOf = (r) => (r.type === 'weekly' ? `w|${r.groupId}|${r.week}` : `i|${r.groupId}|${r.author.toLowerCase()}|${r.week}`);
+  // Duplicates: the newest submission for the same student/week wins; for a group/week, the newest one by the
+  // member who holds the week's group report.
   const latest = new Map();
   for (const r of reports) {
+    if (r.takenBy) continue;
     const prev = latest.get(keyOf(r));
     if (!prev || Date.parse(r.createdAt) >= Date.parse(prev.createdAt)) latest.set(keyOf(r), r);
   }

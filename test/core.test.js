@@ -99,7 +99,7 @@ function fixture() {
     reg(2, 'g1', 'mallory', '9 | M | mallory'), // duplicate registration
     weekly(3, 'G01', 1, 'bob', '2027-01-09T10:00:00Z'),
     weekly(4, 'G01', 2, 'mallory', '2027-01-25T10:00:00Z'), // late + not member
-    weekly(5, 'G01', 1, 'alice', '2027-01-10T10:00:00Z'), // supersedes #3
+    weekly(5, 'G01', 1, 'alice', '2027-01-10T10:00:00Z'), // not counted: bob already holds week 1
     weekly(6, 'G09', 1, 'zed', '2027-01-10T10:00:00Z'), // unknown group
     weekly(7, 'G01', 3, 'bob', '2027-01-20T10:00:00Z', { state: 'closed', state_reason: 'not_planned' }), // excluded
   ];
@@ -119,14 +119,61 @@ test('buildDataset validates reports, detects duplicates and collects faculty re
   const by = Object.fromEntries(ds.reports.map((r) => [r.issue, r]));
   assert.equal(by[7], undefined);
   assert.deepEqual(by[3].remarks.map((r) => r.by), ['prof-x']);
-  assert.equal(by[3].duplicate, true);
-  assert.equal(by[3].supersededBy, 5);
-  assert.equal(by[5].duplicate, false);
+  assert.equal(by[3].duplicate, false);
+  assert.equal(by[5].duplicate, true);
+  assert.equal(by[5].supersededBy, 3);
+  assert.equal(by[5].takenBy, 'bob');
+  assert.ok(by[5].flags.includes('group-taken'));
   assert.ok(by[4].flags.includes('late'));
   assert.ok(by[4].flags.includes('not-member'));
   assert.ok(by[6].flags.includes('unknown-group'));
   assert.equal(by[5].verification, 'pending');
   assert.equal(ds.currentWeek, 4);
+});
+
+test('group report lock: the first member to submit holds the week, later reports by others are not counted', () => {
+  const reg = { number: 1, title: '[Registration] G01', html_url: 'u/1', state: 'open', labels: [{ name: 'group-registration' }], user: { login: 'alice' },
+    created_at: '2027-01-04T05:00:00Z', updated_at: '2027-01-04T05:00:00Z',
+    body: core.renderFormBody(core.FORM_LABELS.registration, { group_number: 'G01', project_title: 'P', github_repository_url: 'https://github.com/t/p', group_members: '1 | Alice | alice\n2 | Bob | bob\n3 | Cara | cara' }) };
+  const rep = (n, kind, week, login, created, extra = {}) => ({
+    number: n, title: `[${kind}] G01`, html_url: `u/${n}`, state: 'open', labels: [{ name: kind === 'Weekly' ? 'weekly-report' : 'individual-report' }],
+    user: { login }, created_at: created, updated_at: created, ...extra,
+    body: kind === 'Weekly'
+      ? core.renderFormBody(core.FORM_LABELS.weekly, { group_number: 'G01', week_number: String(week), report_date: '2027-01-09', git_commit_ids: 'abc1234' })
+      : core.renderFormBody(core.FORM_LABELS.individual, { group_number: 'G01', student_name: login, week_number: String(week), report_date: '2027-01-09', tasks_completed: 'x', git_commit_ids: 'abc1234' }),
+  });
+  const issues = [reg,
+    rep(10, 'Weekly', 1, 'mallory', '2027-01-08T10:00:00Z'), // not a member: does not take the week
+    rep(11, 'Weekly', 1, 'bob', '2027-01-09T10:00:00Z'), // first member: holds week 1
+    rep(12, 'Weekly', 1, 'alice', '2027-01-09T11:00:00Z'), // blocked
+    rep(13, 'Weekly', 1, 'bob', '2027-01-10T10:00:00Z'), // holder resubmits: newest of bob's counts
+    rep(14, 'Individual', 1, 'alice', '2027-01-09T12:00:00Z'), // individual tasks are not affected
+    rep(15, 'Individual', 1, 'cara', '2027-01-09T12:30:00Z'),
+  ];
+  const ds = core.buildDataset({ issues, config, repo: 'o/r', now: new Date('2027-01-26T00:00:00Z') });
+  const by = Object.fromEntries(ds.reports.map((r) => [r.issue, r]));
+  assert.equal(by[13].duplicate, false);
+  assert.equal(by[11].duplicate, true);
+  assert.equal(by[11].takenBy, undefined);
+  assert.equal(by[12].duplicate, true);
+  assert.equal(by[12].supersededBy, 13);
+  assert.equal(by[12].takenBy, 'bob');
+  assert.equal(by[12].takenIssue, 11);
+  assert.ok(by[12].flags.includes('group-taken'));
+  assert.ok(by[10].flags.includes('group-taken') && by[10].duplicate);
+  assert.equal(by[14].duplicate, false);
+  assert.equal(by[15].duplicate, false);
+  const body = core.renderBotComment(by[12], ds.groups[0], { repo: 't/p', repoStatus: 'ok', commits: [], activity: null, checkedAt: 'x' }, config);
+  assert.match(body, /already submitted by `bob` in #11/);
+  assert.match(body, /not counted/);
+
+  // If the teacher removes bob's reports (closed as not planned), the week opens again: alice's report counts.
+  for (const n of [11, 13]) Object.assign(issues.find((i) => i.number === n), { state: 'closed', state_reason: 'not_planned' });
+  const ds2 = core.buildDataset({ issues, config, repo: 'o/r', now: new Date('2027-01-26T00:00:00Z') });
+  const r12 = ds2.reports.find((r) => r.issue === 12);
+  assert.equal(r12.duplicate, false);
+  assert.equal(r12.takenBy, undefined);
+  assert.notEqual(r12.verifyHash, by[12].verifyHash); // the bot rewrites its comment on #12
 });
 
 test('bot verification is applied only when the hash still matches', () => {

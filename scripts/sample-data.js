@@ -143,15 +143,21 @@ for (const g of groups) {
     const shas = Array.from({ length: 1 + Math.floor(rand() * 3) }, () => hex(40));
     const submitter = g.id === 'G03' && w === 4 ? 'outsider-demo' : pick(g.members).github;
     const reportDate = new Date(Math.min(created, weekEnd)).toISOString().slice(0, 10);
-    const issue = mkIssue('weekly', `[Weekly] ${g.id} · Week ${w}`, {
+    const fields = {
       group_number: g.id, week_number: String(w), report_date: reportDate,
       activities_completed: ACTIVITY[mIdx].map((a) => `- ${a}`).join('\n'),
       milestone_achieved: milestone,
       milestone_details: milestone.startsWith('No') ? '' : `Completed "${core.normalizeMilestone(milestone)}" and reviewed it with the guide.`,
       git_commit_ids: shas.map((s) => s.slice(0, rand() < 0.5 ? 7 : 40)).join('\n'),
       declaration: '- [X] This report was discussed and agreed upon by all group members.',
-    }, submitter, created);
+    };
+    const issue = mkIssue('weekly', `[Weekly] ${g.id} · Week ${w}`, fields, submitter, created);
     issue._shas = shas;
+    // Group report lock: a second member of G02 also submits week 3 a few hours later; the bot does not count it.
+    if (g.id === 'G02' && w === 3) {
+      const other = g.members.find((x) => x.github !== submitter);
+      if (other) mkIssue('weekly', `[Weekly] ${g.id} · Week ${w}`, fields, other.github, created + 3 * 3600e3)._shas = shas;
+    }
     issue._bad = g.id === 'G06' && w === 2;
     if (!isCurrent && rand() < 0.72) {
       const text = late ? REMARKS[8] : pick(REMARKS);

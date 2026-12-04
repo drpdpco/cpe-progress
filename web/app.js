@@ -279,6 +279,7 @@
     'commit-invalid': ['bad', 'Commit not found'],
     late: ['warn', 'Late'],
     duplicate: ['', 'Superseded'],
+    'group-taken': ['warn', 'Not counted: group report already submitted by another member'],
   };
   const STATUS = {
     ontime: { label: 'Submitted on time', icon: '✓' },
@@ -494,6 +495,7 @@
   }
 
   function flagChips(r, skip = []) {
+    if (r.flags.includes('group-taken')) skip = [...skip, 'duplicate'];
     return r.flags.filter((f) => !skip.includes(f) && FLAG_TEXT[f]).map((f) => `<span class="chip ${FLAG_TEXT[f][0]}">${FLAG_TEXT[f][1]}</span>`).join('');
   }
 
@@ -561,7 +563,7 @@
         </div>
       </div>
       <div class="report-foot">
-        <span>Issue #${esc(r.issue)}${r.duplicate ? ` · superseded by <a href="#/report/${esc(r.supersededBy)}">#${esc(r.supersededBy)}</a>` : ''}${r.dueDate ? ` · due ${fmtDate(r.dueDate)}` : ''}${r.verifiedAt ? ` · checked ${rel(r.verifiedAt)}` : ''}</span>
+        <span>Issue #${esc(r.issue)}${r.takenBy ? ` · not counted: the group report for this week was already submitted by ${esc(r.takenBy)} in <a href="#/report/${esc(r.takenIssue)}">#${esc(r.takenIssue)}</a>` : r.duplicate ? ` · superseded by <a href="#/report/${esc(r.supersededBy)}">#${esc(r.supersededBy)}</a>` : ''}${r.dueDate ? ` · due ${fmtDate(r.dueDate)}` : ''}${r.verifiedAt ? ` · checked ${rel(r.verifiedAt)}` : ''}</span>
         <span class="actions">
           ${reviewButton(r)}${removeButton(r)}${issueUrl ? `<a class="btn sm" href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a>` : '<span class="muted">Sample report (not on GitHub)</span>'}
         </span>
@@ -1028,7 +1030,7 @@
           <li>Your assessing teacher reviews each submission: <strong>Approved</strong> or <strong>Needs revision</strong>, with remarks and marks. You get a GitHub notification.</li>
           <li>Reports are due by the end of each week plus ${plural(c.graceDays || 0, 'grace day')}. Week 1 starts on ${fmtDate(c.semesterStart)}${c.semesterEnd ? ` and week ${c.totalWeeks} ends on ${fmtDate(c.semesterEnd)}` : ''}.</li>
           <li>Find commit IDs with <code>git log --oneline</code>, or copy them from the repository's <em>Commits</em> page on GitHub.</li>
-          <li>Wrong details, or revision requested? <strong>Edit</strong> your issue; don't create a duplicate. The latest submission for a week replaces earlier ones.</li>
+          <li>Wrong details, or revision requested? <strong>Edit</strong> your issue; don't create a duplicate. For your individual task, the latest submission for a week replaces earlier ones. A group report belongs to the member who submitted it first: once it is in, the others can't submit one for that week, and only that member can edit it.</li>
         </ul><a class="btn primary" href="#/submit">Submit a report</a></section>
         <section class="card"><h2>For faculty</h2>
           <p><strong>Sign in:</strong> click <em>Faculty sign in</em> (top right). Faculty use their own GitHub account (GitHub username + password); the first time on a device you create a sign-in key on GitHub and paste it. After signing in you land on your dashboard, where <em>✎ Enter marks</em> and <em>✎ Add remark</em> save directly. Only the groups assigned to you can be marked.</p>
@@ -1094,7 +1096,7 @@
       <section class="card" id="g-rules"><h2>⭐ Golden rules</h2><ul class="g-rules">
         <li>Always use <strong>your own</strong> GitHub account — never a friend's, a teacher's or the lab's.</li>
         <li>Submit only through <strong>My tasks</strong> in this tracker. Never fork or edit the tracker's own repository on GitHub.</li>
-        <li><strong>Every student</strong> submits an individual task every week; <strong>one member</strong> (usually the group leader) also submits the group report.</li>
+        <li><strong>Every student</strong> submits an individual task every week; <strong>one member</strong> (usually the group leader) also submits the group report. Once it is in, it is locked for the other members.</li>
         <li>Made a mistake? <strong>Edit</strong> your report on GitHub — don't submit a new one.</li>
         <li>Never share your GitHub password or sign-in codes with anyone.</li>
       </ul></section>
@@ -1117,8 +1119,8 @@
         ${step('B2', 'Copy your commit ID', `${code('git log --oneline -5')}<p>The first word of each line (for example <code>4f55ac1</code>) is a <strong>commit ID</strong>. You can also open your repository on GitHub → <strong>Commits</strong> → click the copy button next to your commit. On <em>My tasks</em>, <strong>Load my commits</strong> can fill them in for you.</p>`)}
         ${step('B3', 'Check you are signed in to GitHub as yourself', `<p>Open ${ext('https://github.com', 'github.com')} and look at the picture at the top right. If it is someone else's account: click it → <strong>Sign out</strong>, then sign in with your own.</p><p class="callout warn small">Your report is saved under <strong>whichever GitHub account is signed in</strong> in the browser — not the username you type in the tracker.</p>`)}
         ${step('B4', 'Sign in to the tracker', '<p>On the <a href="#/">first page</a> choose <strong>Group</strong>, select your group number, type your GitHub username → <strong>Enter</strong>. You land on <strong>My tasks</strong>.</p>')}
-        ${step('B5', 'Submit your individual task — every student', '<p>On <em>My tasks</em>, under <strong>Submit weekly task</strong>, fill in what you did, your module, the commit IDs and hours → <strong>Submit on GitHub</strong>. GitHub opens with everything filled in: check it and click <strong>Create</strong>.</p>')}
-        ${step('B6', 'Group report — one member', '<p>Once a week for the whole group, usually by the group leader: on <em>My tasks</em>, under <strong>Group weekly report</strong>, fill in the activities completed, the milestone reached and the commit IDs → submit the same way. If it is submitted twice, the latest one counts.</p>')}
+        ${step('B5', 'Submit your individual task — every student', '<p>On <em>My tasks</em>, choose the week, open the <strong>👤 My individual task</strong> tab, fill in what you did, your module, the commit IDs and hours → <strong>Submit my task on GitHub</strong>. GitHub opens with everything filled in: check it and click <strong>Create</strong>.</p>')}
+        ${step('B6', 'Group report — one member', '<p>Once a week for the whole group, by one member (usually the group leader): on <em>My tasks</em>, open the <strong>👥 Group report</strong> tab, fill in the activities completed, the milestone reached and the commit IDs → submit the same way.</p><p>Once it is in, the tab shows <strong>🔒 Locked</strong> for the other members: they can read it but not submit another one for that week. Only the member who submitted it can change it, by editing it (B7).</p>')}
         ${step('B7', 'Check the bot’s reply', '<p>Within about 2 minutes a bot comments on your report: ✅ everything is fine, or ⚠️ with what to fix (for example, a commit ID that was not found).</p><p>To fix something, open your report on GitHub → <strong>•••</strong> (top right of your report) → <strong>Edit</strong> → correct it → <strong>Update comment</strong>. Don\'t submit a new report.</p>')}
         ${step('B8', 'Read your teacher’s review', '<p>Your teacher marks the report <strong>Approved</strong> or <strong>Needs revision</strong> and adds remarks and marks. GitHub emails you. If it needs revision, edit your report as in B7.</p>')}
       </ol></section>
@@ -1133,7 +1135,8 @@
           <tr><td>The bot says <strong>Commit not found</strong></td><td>The commit isn't pushed yet, the ID has a typo, or it is from another repository.</td><td>Run <code>git push</code>, check the ID with <code>git log --oneline</code>, then edit your report (B7).</td></tr>
           <tr><td><code>rejected … (fetch first)</code> when you run <code>git push</code></td><td>A teammate pushed before you.</td><td>Run <code>git pull</code>, then <code>git push</code> again.</td></tr>
           <tr><td>Your username isn't accepted on the first page</td><td>It isn't in your group's registration, or it is spelt differently.</td><td>Check the spelling on your GitHub profile and ask the coordinator to correct the registration.</td></tr>
-          <tr><td>You submitted the same week twice</td><td>The latest one counts; the older one is marked <em>Duplicate</em>.</td><td>Nothing to do — or ask your teacher to remove the extra one.</td></tr>
+          <tr><td>You submitted the same week twice</td><td>For your individual task the latest one counts; the older one is marked <em>Superseded</em>.</td><td>Nothing to do — or ask your teacher to remove the extra one.</td></tr>
+          <tr><td>The <strong>Group report</strong> tab shows <strong>🔒 Locked</strong>, or the bot says the group report is <strong>not counted</strong></td><td>Another member of your group already submitted that week's group report.</td><td>Nothing to submit. If something in it must change, ask that member to edit it. If they can't, ask your teacher to remove it; then the week opens again.</td></tr>
         </tbody></table></div></section>
 
       <section class="card section" id="g-videos"><h2>Part D — Videos</h2>
@@ -1575,46 +1578,93 @@
   // ---------------------------------------------------------- my tasks --
   const myWeekDefault = () => Math.max(1, Math.min(S.ds.currentWeek || 1, cfg().totalWeeks));
 
-  function viewMe() {
+  const memberName = (g, login) => { const x = g.members.find((y) => y.github && y.github.toLowerCase() === String(login).toLowerCase()); return x ? x.name : String(login); };
+
+  /** My tasks: one week picker, then two separate tabs — the student's own individual task and the group report. */
+  function viewMe(sub) {
     const st = student();
     const { group: g, member: m } = st;
     const c = cfg();
+    const myLogin = m.github.toLowerCase();
     const mine = studentWeekly(m.github);
+    const grp = groupWeekly(g.id);
     const pd = pastDueWeeks();
     const t = marksTotal(st.key);
     const reviewed = [...mine.values()];
     const approved = reviewed.filter((r) => r.review && r.review.status === 'approved').length;
-    const revise = reviewed.filter((r) => r.review && r.review.status === 'revise').sort((a, b) => a.week - b.week);
+    // Revisions this student must make: their own tasks, and group reports they submitted (only the submitter can edit one).
+    const revise = [...reviewed, ...[...grp.values()].filter((r) => r.author.toLowerCase() === myLogin)]
+      .filter((r) => r.review && r.review.status === 'revise').sort((a, b) => a.week - b.week);
     const missing = pd.filter((w) => !mine.get(w));
+    const gMissing = pd.filter((w) => !grp.get(w));
     const cw = myWeekDefault();
-    const lastWeek = Math.max(cw, ...[...mine.keys()]);
+    const lastWeek = Math.max(cw, ...mine.keys(), ...grp.keys());
     const weekOpts = weeks().filter((w) => w <= Math.max(cw, 1)).reverse();
+    const groupTab = sub === 'group';
+    const red = (s) => `<span style="color:var(--critical-text)">${s}</span>`;
     return `<div class="page-head"><div><div class="eyebrow">My tasks</div><h1>Welcome, ${esc(m.name)}</h1>
         <p><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> ${esc(g.title)}</a> · Roll no. ${esc(m.roll || '—')} · GitHub <strong>${esc(m.github)}</strong> · Teacher: ${esc(groupFacultyName(g))}</p></div>
         <div class="actions"><a class="btn" href="#/guide">📗 Student guide</a>${reportButtons({ pdf: pdfFor((f) => f.kind === 'student' && f.student === st.key), print: printHref('student=' + encodeURIComponent(st.key)), label: 'my report' })}</div></div>
       <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
         <div class="kpi"><div class="label">${S.ds.currentWeek ? 'Current week' : 'Semester starts'}</div><div class="value">${S.ds.currentWeek ? `Week ${S.ds.currentWeek}` : fmtDate(c.semesterStart)}</div><div class="sub">${S.ds.currentWeek ? `due ${fmtDate(dueDate(S.ds.currentWeek))}` : `${c.totalWeeks} weeks`}</div></div>
-        <div class="kpi"><div class="label">My submissions</div><div class="value">${mine.size}</div><div class="sub">${missing.length ? `<span style="color:var(--critical-text)">${missing.length} missing</span>` : 'none missing'}</div></div>
-        <div class="kpi"><div class="label">Approved</div><div class="value">${approved}</div><div class="sub">${revise.length ? `<span style="color:var(--critical-text)">${revise.length} need revision</span>` : 'no revisions pending'}</div></div>
+        <div class="kpi"><div class="label">My individual tasks</div><div class="value">${mine.size}</div><div class="sub">${missing.length ? red(`${missing.length} missing`) : 'none missing'} · ${approved} approved</div></div>
+        <div class="kpi"><div class="label">Group reports</div><div class="value">${grp.size}</div><div class="sub">${gMissing.length ? red(`${gMissing.length} missing`) : 'none missing'}</div></div>
         <div class="kpi"><div class="label">My marks</div><div class="value">${fmtNum(t.final)}<span class="muted" style="font-size:1rem;font-weight:500"> / ${finalOutOf()}</span></div><div class="sub">${fmtNum(t.sum)}/${maxTotal()} · ${t.count} weeks marked</div></div>
       </section>
-      ${revise.length ? `<div class="callout warn" style="margin-bottom:16px"><strong>Your teacher asked for a revision:</strong>${revise.map((r) => `<div style="margin-top:6px">Week ${esc(r.week)} — ${esc((r.remarks.slice(-1)[0] || {}).text || 'see remarks')} ${safeUrl(r.url) ? `· <a href="${esc(r.url)}" target="_blank" rel="noopener">Edit on GitHub ↗</a>` : ''}</div>`).join('')}<div class="small muted" style="margin-top:6px">Open the issue, click <em>⋯ → Edit</em>, update it and save. Your teacher reviews it again.</div></div>` : ''}
-      <section class="card"><div class="card-head"><h2>Submit weekly task</h2>
-        <div class="week-pick"><label for="me-week" class="small muted"><strong>Week</strong></label><select id="me-week">${weekOpts.map((w) => `<option value="${w}" ${w === cw ? 'selected' : ''}>Week ${w} · ${fmtDate(weekRange(w).start)} – ${fmtDate(weekRange(w).end)}${mine.get(w) ? ' ✓' : ''}</option>`).join('')}</select></div></div>
-        <div id="task-area"></div></section>
-      <section class="card"><div class="card-head"><h2>Group weekly report</h2><span class="muted small">Any one member submits it each week</span></div><div id="group-area"></div></section>
-      <section class="card"><div class="card-head"><h2>My group this week</h2></div><div id="team-area"></div></section>
-      <section class="card"><div class="card-head"><h2>My submissions</h2>${legend()}</div>
-        ${weekStrip(mine, m.name)}
-        <div class="table-wrap" style="margin-top:12px"><table class="data"><thead><tr><th>Week</th><th>Submitted</th><th>Review</th><th>Teacher remarks</th><th class="num">Marks</th></tr></thead><tbody>
-        ${weeks().filter((w) => w <= lastWeek).reverse().map((w) => {
-          const r = mine.get(w);
-          const mk = studentMarks(st.key).get(w);
-          return `<tr ${r ? `class="clickable" data-href="${reportHref(r)}"` : ''}><td>Week ${w}</td>
-            <td>${r ? `${fmtDate(r.createdAt)}${r.late ? ' <span class="chip warn">Late</span>' : ''}` : (Date.now() > dueMs(w) ? '<span class="chip bad">Not submitted</span>' : '<span class="muted">Due ' + fmtDate(dueDate(w)) + '</span>')}</td>
-            <td>${r ? reviewChip(r) : '—'}</td><td class="small">${r && r.remarks.length ? esc(r.remarks.slice(-1)[0].text || '') : '—'}</td>
-            <td class="num">${mk ? `<strong>${fmtNum(mk.value)}</strong>/${maxWeek()}` : '—'}</td></tr>`;
-        }).join('')}</tbody></table></div></section>`;
+      ${revise.length ? `<div class="callout warn" style="margin-bottom:16px"><strong>Your teacher asked for a revision:</strong>${revise.map((r) => `<div style="margin-top:6px">Week ${esc(r.week)} ${r.type === 'weekly' ? 'group report' : 'task'} — ${esc((r.remarks.slice(-1)[0] || {}).text || 'see remarks')} ${safeUrl(r.url) ? `· <a href="${esc(r.url)}" target="_blank" rel="noopener">Edit on GitHub ↗</a>` : ''}</div>`).join('')}<div class="small muted" style="margin-top:6px">Open the issue, click <em>⋯ → Edit</em>, update it and save. Your teacher reviews it again.</div></div>` : ''}
+      <div class="card me-weekbar no-print"><div class="week-pick"><label for="me-week"><strong>Week</strong></label><select id="me-week">${weekOpts.map((w) => `<option value="${w}" ${w === cw ? 'selected' : ''}>Week ${w} · ${fmtDate(weekRange(w).start)} – ${fmtDate(weekRange(w).end)}${mine.get(w) ? ' · task ✓' : ''}${grp.get(w) ? ' · group ✓' : ''}</option>`).join('')}</select></div>
+        <span class="muted small">Your individual task and the group report are two separate submissions. Choose the week, then open each tab.</span></div>
+      <div class="tabs no-print" role="tablist">
+        <button type="button" role="tab" data-tab="indiv" class="${groupTab ? '' : 'active'}">👤 My individual task <span class="count" id="tab-indiv-st"></span></button>
+        <button type="button" role="tab" data-tab="group" class="${groupTab ? 'active' : ''}">👥 Group report <span class="count" id="tab-group-st"></span></button>
+      </div>
+      <div class="tab-panel" data-panel="indiv" ${groupTab ? 'hidden' : ''}>
+        <section class="card"><div class="card-head"><h2>My individual task · week <span class="me-wk"></span></h2><span class="muted small">Every member submits their own, from their own GitHub account</span></div><div id="task-area"></div></section>
+        <section class="card"><div class="card-head"><h2>My individual tasks</h2>${legend()}</div>
+          ${weekStrip(mine, m.name)}
+          <div class="table-wrap" style="margin-top:12px"><table class="data"><thead><tr><th>Week</th><th>Submitted</th><th>Review</th><th>Teacher remarks</th><th class="num">Marks</th></tr></thead><tbody>
+          ${weeks().filter((w) => w <= lastWeek).reverse().map((w) => {
+            const r = mine.get(w);
+            const mk = studentMarks(st.key).get(w);
+            return `<tr ${r ? `class="clickable" data-href="${reportHref(r)}"` : ''}><td>Week ${w}</td>
+              <td>${r ? `${fmtDate(r.createdAt)}${r.late ? ' <span class="chip warn">Late</span>' : ''}` : (Date.now() > dueMs(w) ? '<span class="chip bad">Not submitted</span>' : '<span class="muted">Due ' + fmtDate(dueDate(w)) + '</span>')}</td>
+              <td>${r ? reviewChip(r) : '—'}</td><td class="small">${r && r.remarks.length ? esc(r.remarks.slice(-1)[0].text || '') : '—'}</td>
+              <td class="num">${mk ? `<strong>${fmtNum(mk.value)}</strong>/${maxWeek()}` : '—'}</td></tr>`;
+          }).join('')}</tbody></table></div></section>
+      </div>
+      <div class="tab-panel" data-panel="group" ${groupTab ? '' : 'hidden'}>
+        <section class="card"><div class="card-head"><h2>Group report · week <span class="me-wk"></span></h2><span class="muted small">One per group per week, by one member. Once it is in, it is locked for the others.</span></div><div id="group-area"></div></section>
+        <section class="card"><div class="card-head"><h2>Members' individual tasks · week <span class="me-wk"></span></h2></div><div id="team-area"></div></section>
+        <section class="card"><div class="card-head"><h2>Our group reports</h2></div>
+          <div class="table-wrap"><table class="data"><thead><tr><th>Week</th><th>Submitted by</th><th>Submitted</th><th>Milestone</th><th>Review</th><th>Teacher remarks</th></tr></thead><tbody>
+          ${weeks().filter((w) => w <= lastWeek).reverse().map((w) => {
+            const r = grp.get(w);
+            return `<tr ${r ? `class="clickable" data-href="${reportHref(r)}"` : ''}><td>Week ${w}</td>
+              <td>${r ? `${esc(memberName(g, r.author))}${r.author.toLowerCase() === myLogin ? ' <span class="muted small">(you)</span>' : ''}` : '—'}</td>
+              <td>${r ? `${fmtDate(r.createdAt)}${r.late ? ' <span class="chip warn">Late</span>' : ''}` : (Date.now() > dueMs(w) ? '<span class="chip bad">Not submitted</span>' : '<span class="muted">Due ' + fmtDate(dueDate(w)) + '</span>')}</td>
+              <td class="small">${r && r.milestone && !/^No /i.test(r.milestone) ? esc(r.milestone) : '—'}</td>
+              <td>${r ? reviewChip(r) : '—'}</td><td class="small">${r && r.remarks.length ? esc(r.remarks.slice(-1)[0].text || '') : '—'}</td></tr>`;
+          }).join('')}</tbody></table></div></section>
+      </div>`;
+  }
+
+  /** Group report of the selected week, submitted by another member: read-only for this student. */
+  function groupLockedBox(r, g, w) {
+    const who = memberName(g, r.author);
+    return `<div class="status-box"><div class="chips"><span class="chip">🔒 Locked</span>${reviewChip(r)}${r.late ? '<span class="chip warn">Submitted late</span>' : '<span class="chip ok">On time</span>'}${verChip(r)}</div>
+      <div class="small">The week ${w} group report was submitted by <strong>${esc(who)}</strong> (${esc(r.author)}) on <strong>${fmtDateTime(r.createdAt)}</strong>. It counts for the whole group, so the other members can't submit another one for this week.</div>
+      ${r.remarks.length ? remarksHtml(r.remarks) : '<p class="muted small" style="margin:0">No teacher remarks yet.</p>'}
+      <p class="small muted" style="margin:0">Only ${esc(who)} can change it, by editing it on GitHub. If something in it is wrong, ask them.</p>
+      <div class="actions"><a class="btn sm" href="${reportHref(r)}">View</a></div></div>`;
+  }
+
+  /** A group report found on GitHub that the dashboard has not picked up yet (the bot takes a few minutes). */
+  function liveLockBox(issue, g, w, own) {
+    const who = memberName(g, issue.user.login);
+    return `<div class="status-box"><div class="chips">${own ? '<span class="chip ok">✓ Already submitted</span>' : '<span class="chip">🔒 Locked</span>'}<span class="chip">Waiting for the automatic check</span></div>
+      <div class="small">${own ? 'You' : `<strong>${esc(who)}</strong> (${esc(issue.user.login)})`} submitted the week ${w} group report on <strong>${fmtDateTime(issue.created_at)}</strong> as issue #${esc(issue.number)}. It appears here within a few minutes.</div>
+      <p class="small muted" style="margin:0">${own ? 'To change it, edit that issue on GitHub. Don\'t submit a second one.' : `It counts for the whole group, so you can't submit another one for this week. If something must change, ask ${esc(who)} to edit it on GitHub.`}</p>
+      ${safeUrl(issue.html_url) ? `<div class="actions"><a class="btn sm" href="${esc(issue.html_url)}" target="_blank" rel="noopener">Open on GitHub ↗</a></div>` : ''}</div>`;
   }
 
   function submissionStatus(r, label) {
@@ -1658,22 +1708,60 @@
     }
   }
 
-  function openPrefilled(url, what) {
-    if (url.length > 7500) { toast('The text is too long for one link — shorten it a little.'); return false; }
-    window.open(url, '_blank', 'noopener');
+  /** Opens GitHub's pre-filled form, in `tab` if one was opened already during the click. */
+  function openPrefilled(url, what, tab) {
+    if (url.length > 7500) { if (tab) tab.close(); toast('The text is too long for one link — shorten it a little.'); return false; }
+    if (tab) { tab.opener = null; tab.location.href = url; } else window.open(url, '_blank', 'noopener');
     toast(`GitHub opened in a new tab — check you are signed in there, then click Create to submit your ${what}.`);
     watchForUpdate();
     return true;
+  }
+
+  /** Answer to one question of a GitHub issue form ("### Label", blank line, answer). */
+  function formValue(body, label) {
+    const text = String(body || '').replace(/\r\n/g, '\n');
+    const at = text.toLowerCase().indexOf(`### ${label.toLowerCase()}\n`);
+    if (at < 0) return '';
+    const rest = text.slice(at + label.length + 5);
+    const end = rest.search(/^###[ \t]/m);
+    return (end < 0 ? rest : rest.slice(0, end)).trim();
+  }
+  const normGroupId = (v) => { const d = String(v || '').match(/\d+/); return d ? 'G' + String(parseInt(d[0], 10)).padStart(2, '0') : String(v || '').trim().toUpperCase(); };
+
+  /**
+   * The bot needs a few minutes to pick up a new submission, so just before a student opens GitHub for a group report,
+   * look there for a report of the same group and week by a member that the dashboard does not show yet.
+   * Returns the earliest such issue, or null (also when GitHub can't be asked; the bot still enforces the lock).
+   */
+  async function liveGroupReport(g, w) {
+    if (DEMO) return null;
+    try {
+      const res = await fetch(`https://api.github.com/repos/${S.ds.repo}/issues?labels=weekly-report&state=all&sort=created&direction=desc&per_page=50`, { headers: { Accept: 'application/vnd.github+json' } });
+      if (!res.ok) return null;
+      const members = new Set(g.members.map((x) => String(x.github || '').toLowerCase()).filter(Boolean));
+      if (g.author) members.add(String(g.author).toLowerCase());
+      const skip = ['excluded', 'invalid', 'spam'];
+      return (await res.json())
+        .filter((i) => !i.pull_request && i.state_reason !== 'not_planned' && !(i.labels || []).some((l) => skip.includes(l.name)))
+        .filter((i) => i.user && members.has(String(i.user.login).toLowerCase()))
+        .filter((i) => normGroupId(formValue(i.body, 'Group number')) === g.id && Number((formValue(i.body, 'Week number').match(/\d+/) || [])[0]) === w)
+        .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0] || null;
+    } catch { return null; }
   }
 
   function wireMe() {
     const st = student();
     if (!st) return;
     const { group: g, member: m } = st;
+    const myLogin = m.github.toLowerCase();
     const wSel = $('#me-week');
+    // Keep the open tab in the address, so a refresh (or the update after submitting) stays on it.
+    $$('[data-tab]').forEach((b) => b.addEventListener('click', () => history.replaceState(null, '', b.dataset.tab === 'group' ? '#/me/group' : '#/me')));
     const render = () => {
       const w = Number(wSel.value);
+      $$('.me-wk').forEach((e) => { e.textContent = w; });
       const mine = studentWeekly(m.github).get(w);
+      $('#tab-indiv-st').textContent = mine ? '✓ submitted' : 'to do';
       $('#task-area').innerHTML = mine ? submissionStatus(mine, `Your week ${w} task was`) : `<form id="tf" class="task-form">
           <div class="form-row" style="margin:0">
             <div class="field"><label for="tf-date">Report date</label><input type="date" id="tf-date" value="${today()}"></div>
@@ -1682,19 +1770,21 @@
           </div>
           <div class="field"><label for="tf-tasks">Tasks completed this week *</label><textarea id="tf-tasks" rows="4" required placeholder="- Built the attendance report screen&#10;- Wrote unit tests for the API"></textarea></div>
           <div class="field"><label for="tf-commits">Git commit IDs *</label><textarea id="tf-commits" rows="3" required placeholder="a1b2c3d (one per line)"></textarea>${commitPicker('tf', g, w, m.github)}</div>
-          <div class="actions"><button class="btn primary" type="submit">Submit on GitHub ↗</button></div>
+          <div class="actions"><button class="btn primary" type="submit">Submit my task on GitHub ↗</button></div>
           <p class="small muted" style="margin:0">GitHub opens with everything filled in. Make sure you are signed in to GitHub as <strong>${esc(m.github)}</strong>, then click <em>Create</em>. Your submission appears here within a few minutes and your teacher is notified.</p>
         </form>`;
       const gr = groupWeekly(g.id).get(w);
-      $('#group-area').innerHTML = gr ? submissionStatus(gr, `The week ${w} group report was`) : `<form id="gf" class="task-form">
+      const grMine = !!gr && gr.author.toLowerCase() === myLogin;
+      $('#tab-group-st').textContent = !gr ? 'to do' : grMine ? '✓ submitted by you' : `🔒 by ${memberName(g, gr.author)}`;
+      $('#group-area').innerHTML = gr ? (grMine ? submissionStatus(gr, `Your week ${w} group report was`) : groupLockedBox(gr, g, w)) : `<form id="gf" class="task-form">
           <div class="field"><label for="gf-acts">Activities completed by the group *</label><textarea id="gf-acts" rows="4" required placeholder="- Designed the database schema&#10;- Integrated login with the API"></textarea></div>
           <div class="form-row" style="margin:0">
             <div class="field"><label for="gf-ms">Milestone achieved</label><select id="gf-ms"><option value="">No new milestone this week</option>${milestones().map((ms) => `<option>${esc(ms.name)}${ms.from ? ` (weeks ${ms.from}–${ms.to})` : ''}</option>`).join('')}</select></div>
             <div class="field"><label for="gf-details">Milestone details / evidence</label><input id="gf-details" placeholder="Link to SRS document, demo video…"></div>
           </div>
           <div class="field"><label for="gf-commits">Git commit IDs (group repository) *</label><textarea id="gf-commits" rows="3" required placeholder="a1b2c3d (one per line)"></textarea>${commitPicker('gf', g, w, null)}</div>
-          <div class="actions"><button class="btn primary" type="submit">Submit group report on GitHub ↗</button></div>
-          <p class="small muted" style="margin:0">On GitHub, choose the same <strong>milestone</strong> in the dropdown, tick the declaration and click <em>Create</em>.</p>
+          <div class="actions"><button class="btn primary" type="submit" id="gf-go">Submit group report on GitHub ↗</button></div>
+          <p class="small muted" style="margin:0">Only <strong>one member</strong> submits it (usually the group leader). Agree in your group who does it this week: once it is in, it is <strong>locked for the others</strong> and only that member can edit it. On GitHub, choose the same <strong>milestone</strong> in the dropdown, tick the declaration and click <em>Create</em>.</p>
         </form>`;
       $('#team-area').innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Member</th><th>Week ${w} task</th><th>Review</th></tr></thead><tbody>${g.members.map((x) => {
         const r = studentWeekly(x.github).get(w);
@@ -1719,14 +1809,30 @@
       if (gf) {
         const lb = $('#gf-load');
         if (lb) lb.onclick = () => loadCommits('gf', g, w, null);
-        gf.onsubmit = (e) => {
+        gf.onsubmit = async (e) => {
           e.preventDefault();
           if (!$('#gf-acts').value.trim()) { $('#gf-acts').focus(); return; }
           if (!$('#gf-commits').value.trim()) { $('#gf-commits').focus(); toast('Add at least one Git commit ID.'); return; }
-          openPrefilled(newIssueUrl('2-weekly-report.yml', {
+          const url = newIssueUrl('2-weekly-report.yml', {
             group: g.id, week: w, date: today(), activities: $('#gf-acts').value.trim(), milestone: $('#gf-ms').value,
             milestone_details: $('#gf-details').value.trim(), commits: $('#gf-commits').value.trim(),
-          }, `[Weekly] ${g.id} · Week ${w}`), 'group report');
+          }, `[Weekly] ${g.id} · Week ${w}`);
+          // Open the tab during the click (so pop-up blockers allow it), then check GitHub before filling it in.
+          const tab = DEMO ? null : window.open('about:blank', '_blank');
+          const go = $('#gf-go');
+          go.disabled = true;
+          go.textContent = 'Checking GitHub…';
+          const found = await liveGroupReport(g, w);
+          go.disabled = false;
+          go.textContent = 'Submit group report on GitHub ↗';
+          if (found) {
+            if (tab) tab.close();
+            const own = String(found.user.login).toLowerCase() === myLogin;
+            $('#group-area').innerHTML = liveLockBox(found, g, w, own);
+            $('#tab-group-st').textContent = own ? '✓ submitted by you' : `🔒 by ${memberName(g, found.user.login)}`;
+            return;
+          }
+          openPrefilled(url, 'group report', tab);
         };
       }
     };
@@ -1922,7 +2028,7 @@
     else if (r === 'student' && !studentOk) html = '<div class="card gate"><h2>Not available</h2><p class="muted">Students can see their own group\'s pages only.</p><a class="btn primary" href="#/me">Go to My tasks</a></div>';
     else switch (top) {
       case '': html = r === 'student' ? (location.replace('#/me'), '') : r === 'faculty' && myFaculty() ? (location.replace(facultyHref(myFaculty())), '') : viewOverview(); break;
-      case 'me': html = r === 'student' ? viewMe() : notFound(); break;
+      case 'me': html = r === 'student' ? viewMe(parts[1]) : notFound(); break;
       case 'groups': html = viewGroups(); break;
       case 'group': html = viewGroup(parts[1]); break;
       case 'students': html = viewStudents(); break;
