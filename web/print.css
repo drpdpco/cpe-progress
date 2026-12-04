@@ -39,6 +39,25 @@ table.marks td.l, table.marks th.l { text-align: left; }
 .gen { text-align: right; font-size: 10px; color: #555; margin-top: 18px; }
 .stamp { display: inline-block; border: 1.5px solid #b00000; color: #b00000; padding: 1px 8px; font: 700 10px "Segoe UI", sans-serif; letter-spacing: .08em; text-transform: uppercase; }
 .stamp.final { border-color: #0b6b0b; color: #0b6b0b; }
+/* Format K-6 (MSBTE SLA sheet), A4 portrait */
+.page.k6 { width: 210mm; min-height: 297mm; padding: 10mm 8mm; }
+.k6-top { display: flex; align-items: center; gap: 10px; }
+.k6-board { flex: 1; text-align: center; font-weight: 700; font-size: 21px; line-height: 1.2; }
+.k6-form { border: 1.5px solid #000; padding: 2px 12px; font-weight: 700; font-size: 18px; }
+.k6-title { text-align: center; font-weight: 700; font-size: 18px; margin-top: 8px; }
+.k6-sub { text-align: center; font-weight: 700; font-size: 14.5px; margin-top: 5px; }
+.k6-inst { text-align: center; font-weight: 700; font-size: 16px; margin-top: 8px; }
+.k6-meta { display: grid; grid-template-columns: 34% 26% 40%; row-gap: 7px; margin: 14px 0 8px; font-weight: 700; font-size: 12.5px; align-items: center; }
+.k6-meta .c { text-align: center; }
+.k6-meta .r { text-align: right; }
+.k6-meta .big { font-size: 14px; }
+table.k6t { table-layout: fixed; margin: 4px 0 0; }
+table.k6t th, table.k6t td { text-align: center; vertical-align: middle; padding: 3px; font-size: 11px; overflow-wrap: anywhere; }
+table.k6t th { background: #fff; font-size: 9.5px; padding: 3px 2px; overflow-wrap: normal; hyphens: auto; }
+table.k6t th.act { font-weight: 400; font-size: 8px; line-height: 1.2; height: 74px; padding: 3px 1px; }
+table.k6t td { height: 26px; }
+table.k6t td.l { text-align: left; }
+.k6-sign { display: grid; grid-template-columns: 1fr 1fr 1fr; margin-top: 64px; font-weight: 700; font-size: 12.5px; text-align: center; break-inside: avoid; }
 @media print {
   html, body { background: #fff; }
   .no-print { display: none !important; }

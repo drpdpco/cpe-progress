@@ -219,7 +219,10 @@ for (const r of first.reports) {
   };
   mkComment(src, core.DEFAULT_BOT, core.renderBotComment(r, g, v, config), Date.parse(r.createdAt) + 60e3, 'NONE');
 }
-const ds = core.buildDataset({ issues, comments, config, repo, now, sample: true });
+// Enrolment / exam seat numbers for the Format K-6 demo (every 11th student left blank on purpose).
+const students = groups.flatMap((g) => g.members).map((m, i) => (i % 11 === 5 ? { roll: m.roll, name: m.name, enrolment: '', seat: '' }
+  : { roll: m.roll, name: m.name, enrolment: `2200240${m.roll.slice(-3)}`, seat: String(110100 + i) }));
+const ds = core.buildDataset({ issues, comments, config, repo, now, sample: true, students });
 for (const r of ds.reports) delete r.verifyHash;
 delete ds._reactions;
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });

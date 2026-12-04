@@ -110,12 +110,35 @@ the GitHub release **progress-reports**; the dashboard's **Reports** page links 
 - one per group: group details, the weekly table (date, activities, milestone, Git commit IDs, faculty remarks with
   scores, status), the weekly marks of every member, each member's individual progress, milestones with target weeks,
   and signature blocks (`reportSignatures` in `config.json`);
-- one per student, a consolidated marksheet, and one file with all groups.
+- one per student, a consolidated marksheet, and one file with all groups;
+- **Format K-6** (MSBTE Self Learning Assessment sheet), one per teacher and one with every teacher.
 
 Until week 15 closes the reports are marked *Provisional — up to week N*; the first nightly run after the last
 week's due date produces the **final** reports. To regenerate immediately: *Actions → Sync reports & deploy
 dashboard → Run workflow* (keep "Generate PDF progress reports now" ticked). Any report can also be printed from
 the browser via **🖨 Print** (`print.html`).
+
+### Format K-6
+
+Teachers find **📋 Format K-6** on their faculty dashboard, on **Marks** and on **Reports**; the admin gets
+every teacher's sheet. Each row is one student (sorted by roll no.): roll no., enrolment no., exam seat no., name,
+a **✓ Wk N** under each SLA activity (the `milestones` — N is the week the group reported it), and the final
+marks out of `finalMarksOutOf`. Download it as a **PDF** (nightly), **🖨 Print** it, or **⬇ K-6 Excel** for an
+`.xlsx` in the same layout. Until the last week closes it is marked *Provisional*; the first nightly run after
+that produces the final K-6 with the final marksheet. Header values (institute code and name, program,
+semester, subject, minimum marks) are in `k6` in `config.json`.
+
+**Enrolment and exam seat numbers** are not part of group registration. The admin lists them once in
+**`students.csv`** (Admin → *✎ Enrolment & seat numbers*), one student per line:
+
+```csv
+Roll no,Name,Enrolment no,Exam seat no
+1,Aarav Patel,2200240001,110101
+```
+
+Rows are matched to registered students by roll no. (as written in the group registration; `01` = `1`), or by
+the exact name. You can also paste the columns from Excel. The admin panel shows how many students matched.
+Like everything in this public repository, the file is visible to anyone.
 
 ## Administration
 
@@ -130,6 +153,7 @@ Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 | `marksPerWeek`, `finalMarksOutOf` | Weekly marks scale and the scaled final total. |
 | `milestones` | `{ "name", "from", "to" }` — each milestone with its planned weeks (e.g. Testing & bug fixing, weeks 11–13). The weekly report form lists them with their weeks; keep the names in `.github/ISSUE_TEMPLATE/2-weekly-report.yml` in sync. A milestone not completed by the end of its last planned week is shown as overdue. |
 | `reportSignatures` | Signature lines printed at the bottom of PDF reports. |
+| `k6` | Format K-6 header: `institute` (code and name), `program`, `semester`, `subject`, `minimumMarks`. |
 | `institute`, `courseName`, `semester`, `academicYear` | Shown in the header. |
 
 **Private group repositories:** the default Action token can only read public repositories. To verify
@@ -197,11 +221,14 @@ npm run serve                 # http://localhost:5173  (add ?demo for sample dat
 | `scripts/lib/core.js` | Pure parsing/validation/dataset logic (tested) |
 | `scripts/sync.js` | GitHub API sync: verification comments, labels, `data.json` |
 | `scripts/sample-data.js` | Sample dataset generator for demo mode |
+| `students.csv` | Enrolment and exam seat numbers for Format K-6 (admin edits) |
+| `web/k6.js` | Format K-6: print pages and the Excel file (shared by dashboard, print view and tests) |
 | `web/` | Static dashboard (HTML/CSS/vanilla JS) |
 | `test/` | `node --test` unit tests |
 
 ## Privacy note
 
-GitHub Pages sites are public, and so is this repository, so student names, roll numbers, reports
-and remarks are visible to anyone with the link. If that is not acceptable, make the repository
-private (students then need to be added as collaborators) and remove roll numbers from the registration form.
+GitHub Pages sites are public, and so is this repository, so student names, roll numbers, reports,
+remarks and the enrolment / exam seat numbers in `students.csv` are visible to anyone with the link.
+If that is not acceptable, make the repository private (students then need to be added as collaborators)
+and remove roll numbers from the registration form.

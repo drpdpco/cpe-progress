@@ -118,6 +118,9 @@ async function main() {
   const botLogin = process.env.BOT_LOGIN || core.DEFAULT_BOT;
   const root = path.resolve(__dirname, '..');
   const config = JSON.parse(fs.readFileSync(path.join(root, 'config.json'), 'utf8'));
+  // Enrolment / exam seat numbers for Format K-6 (optional file, edited by the admin).
+  const csv = path.join(root, 'students.csv');
+  const students = fs.existsSync(csv) ? core.parseStudentList(fs.readFileSync(csv, 'utf8')) : null;
 
   const gh = new GitHub(process.env.GITHUB_TOKEN || process.env.GH_TOKEN);
   const vgh = process.env.VERIFY_TOKEN ? new GitHub(process.env.VERIFY_TOKEN) : gh;
@@ -127,7 +130,7 @@ async function main() {
   const comments = await gh.paginate(`/repos/${repo}/issues/comments?sort=created&direction=asc`);
   console.log(`Fetched ${issues.length} issues and ${comments.length} comments from ${repo}`);
 
-  let ds = core.buildDataset({ issues, comments, config, repo, botLogin });
+  let ds = core.buildDataset({ issues, comments, config, repo, botLogin, students });
 
   // Teacher/admin asked to remove a submission (/remove <reason>): close it as "not planned".
   const removals = core.findRemovals({ issues, comments, config, groups: ds.groups, botLogin });
@@ -140,7 +143,7 @@ async function main() {
     const issue = issues.find((i) => i.number === x.issue);
     Object.assign(issue, { state: 'closed', state_reason: 'not_planned' });
   }
-  if (removals.length && !dry) ds = core.buildDataset({ issues, comments, config, repo, botLogin });
+  if (removals.length && !dry) ds = core.buildDataset({ issues, comments, config, repo, botLogin, students });
   const groupMap = new Map(ds.groups.map((g) => [g.id, g]));
   const byIssue = core.groupComments(comments);
   const repoCache = new Map();
@@ -164,7 +167,7 @@ async function main() {
     verified++;
     console.log(`  verified #${r.issue} (${r.type} ${r.groupId} week ${r.week}) -> ${v.commits.map((c) => c.status).join(', ') || 'no commits'}`);
   }
-  if (verified) ds = core.buildDataset({ issues, comments, config, repo, botLogin });
+  if (verified) ds = core.buildDataset({ issues, comments, config, repo, botLogin, students });
 
   let labelChanges = 0;
   if (!dry) {
@@ -190,7 +193,7 @@ async function main() {
 
   const summary = `Groups: ${ds.groups.length} · Weekly reports: ${ds.reports.filter((r) => r.type === 'weekly').length} · ` +
     `Individual reports: ${ds.reports.filter((r) => r.type === 'individual').length} · Newly verified: ${verified} · ` +
-    `Removed: ${removals.length} · Marks: ${ds.marks.length} (problems: ${ds.markIssues.length}, reactions added: ${reacted}) · Label changes: ${labelChanges} · API calls: ${gh.calls + (vgh === gh ? 0 : vgh.calls)}${dry ? ' · DRY RUN' : ''}`;
+    `Removed: ${removals.length} · K-6 student list: ${ds.studentList ? `${ds.studentList.matched}/${ds.studentList.students} matched` : 'none'} · Marks: ${ds.marks.length} (problems: ${ds.markIssues.length}, reactions added: ${reacted}) · Label changes: ${labelChanges} · API calls: ${gh.calls + (vgh === gh ? 0 : vgh.calls)}${dry ? ' · DRY RUN' : ''}`;
   console.log(summary);
   console.log(`Wrote ${out}`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Capstone sync\n\n${summary}\n`);

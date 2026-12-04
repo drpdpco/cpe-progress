@@ -42,8 +42,8 @@ jobs:
           # version-stamp the app so browsers never keep running an outdated copy
           V="${GITHUB_SHA::7}"
           sed -i "s/__APP_VERSION__/$V/" _site/app.js
-          sed -i "s#app.js\"#app.js?v=$V\"#; s#styles.css\"#styles.css?v=$V\"#" _site/index.html
-          sed -i "s#print.js\"#print.js?v=$V\"#; s#print.css\"#print.css?v=$V\"#" _site/print.html
+          sed -i "s#app.js\"#app.js?v=$V\"#; s#k6.js\"#k6.js?v=$V\"#; s#styles.css\"#styles.css?v=$V\"#" _site/index.html
+          sed -i "s#print.js\"#print.js?v=$V\"#; s#k6.js\"#k6.js?v=$V\"#; s#print.css\"#print.css?v=$V\"#" _site/print.html
           echo "APP_VERSION=$V" >> "$GITHUB_ENV"
       - name: Verify commits, post checks, build data.json
         run: node scripts/sync.js --out _site/data.json

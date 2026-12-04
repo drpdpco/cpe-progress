@@ -18,6 +18,13 @@
     { "github": "profrhrathod1970", "name": "Shri G.P.Datir", "groups": ["G100"] }
   ],
   "reportSignatures": ["Project Guide", "Project Coordinator", "Principal"],
+  "k6": {
+    "institute": "0024, Dr.Panjabrao Deshmukh Polytechnic, Amravati",
+    "program": "Computer Engg.",
+    "semester": "Sixth",
+    "subject": "CPE - 316004",
+    "minimumMarks": 20
+  },
   "milestones": [
     { "name": "Problem identification & literature survey", "from": 1, "to": 2 },
     { "name": "Requirement analysis (SRS)", "from": 2, "to": 3 },

@@ -4,6 +4,7 @@
  *   print.html?all=groups       every group report, one after another
  *   print.html?all=students     every student report
  *   print.html?marksheet=1      consolidated marksheet
+ *   print.html?k6=1             Format K-6 (SLA), one page per teacher; &faculty=<login> for one teacher
  *   add &demo to use the sample data
  */
 (() => {
@@ -253,6 +254,14 @@
         const fk = (q.get('faculty') || '').toLowerCase() || null;
         html = marksheetReport(fk);
         title = fk ? `Marksheet – ${facultyName(fk)}` : 'Consolidated Marksheet';
+      } else if (q.has('k6')) {
+        if (!window.K6) throw new Error('K-6 module not loaded');
+        const fk = (q.get('faculty') || '').toLowerCase() || null;
+        html = window.K6.html(D, fk, { demo: DEMO });
+        title = fk ? `K-6 – ${facultyName(fk)}` : 'K-6 – All teachers';
+        const portrait = document.createElement('style');
+        portrait.textContent = '@page { size: A4 portrait; margin: 10mm 8mm 10mm; }';
+        document.head.appendChild(portrait);
       } else {
         throw new Error('Nothing selected — open this page from the dashboard.');
       }
