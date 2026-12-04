@@ -138,7 +138,7 @@
     const r = role();
     $$('#nav [data-roles]').forEach((a) => {
       const roles = a.dataset.roles.split(',');
-      a.hidden = !(roles.includes('*') || (r && roles.includes(r)));
+      a.hidden = !(roles.includes('*') || (r && roles.includes(r)) || (!r && roles.includes('guest')));
     });
     const fl = $('#nav-faculty');
     if (fl) fl.textContent = r === 'faculty' ? 'My dashboard' : 'Faculty';
@@ -1015,7 +1015,7 @@
         <div class="card"><h3><span class="ico">4</span>Faculty remarks</h3><p class="small muted">Faculty comment <code>/remark …</code> on the issue; it appears here and the students are notified by GitHub.</p></div>
       </div>
       <div class="grid cols-2 section">
-        <section class="card"><h2>For students</h2><ul>
+        <section class="card"><h2>For students</h2><p class="callout" style="margin:0 0 10px">New to GitHub? The <a href="#/guide"><strong>📗 Student guide</strong></a> explains every step — account, repository, commit, push and submitting — with fixes for common problems.</p><ul>
           <li><strong>Sign in:</strong> on the first page choose <strong>Group</strong>, select your group number and type your GitHub username. You land on <strong>My tasks</strong>.</li>
           <li>On <em>My tasks</em> fill in this week's task (you can load your commits from the group repository) and click <strong>Submit on GitHub</strong>. GitHub opens with everything filled in — check you are signed in to GitHub as yourself and click <em>Create</em>.</li>
           <li>Create a GitHub account and make sure your username is listed in your group's registration.</li>
@@ -1058,6 +1058,87 @@
       <section class="card section" ${role() === 'admin' ? '' : 'hidden'}><h2>Administration</h2>
         <p>Semester settings live in <code>config.json</code> in the <a href="${esc(S.ds.repoUrl)}" target="_blank" rel="noopener">tracker repository</a>: semester dates (${fmtDate(c.semesterStart)}${c.semesterEnd ? ' – ' + fmtDate(c.semesterEnd) : ''}), number of weeks (${esc(c.totalWeeks)}), grace days (${esc(c.graceDays)}), faculty GitHub usernames and the milestone list. Commit a change and the dashboard is rebuilt within a few minutes. The data also refreshes nightly.</p>
         <p class="muted small">Data last generated ${fmtDateTime(S.ds.generatedAt)}. <a href="?demo#/">Explore the demo with sample data</a>.</p></section>`;
+  }
+
+  // ------------------------------------------------------- student guide --
+  const GUIDE_VIDEOS = [
+    ['Complete Git and GitHub Tutorial for Beginners', 'Apna College', 'Hindi · 1 h 14 min', 'https://www.youtube.com/watch?v=Ez8F0nW6S-w', true],
+    ['Complete git and Github course in Hindi', 'Chai aur Code', 'Hindi · 2 h 54 min', 'https://www.youtube.com/watch?v=q8EevlEpQ2A'],
+    ['Git & GitHub Tutorial For Beginners In Hindi', 'CodeWithHarry', 'Hindi · 1 h 15 min', 'https://www.youtube.com/watch?v=gwWKnnCMQ5c'],
+    ['Git and GitHub for Beginners – Crash Course', 'freeCodeCamp', 'English · 1 h 08 min', 'https://www.youtube.com/watch?v=RGOj5yH7evk'],
+    ['Git and GitHub Tutorial for Beginners', 'Kevin Stratvert', 'English · 46 min', 'https://www.youtube.com/watch?v=tRZGeaHPoaw'],
+  ];
+
+  /** Step-by-step GitHub guide for students; personalised when a student is signed in. */
+  function viewGuide() {
+    const c = cfg();
+    const st = role() === 'student' ? student() : null;
+    const user = st ? st.member.github : 'your-username';
+    const repo = st && st.group.repo && st.group.repo.fullName ? st.group.repo : null;
+    const repoPath = repo ? repo.fullName : 'leader-username/project-name';
+    const folder = repo ? repo.name : 'project-name';
+    const code = (s) => `<pre class="code">${esc(s)}</pre>`;
+    const step = (id, title, body) => `<li class="g-step"><span class="g-num">${id}</span><div><h3>${title}</h3>${body}</div></li>`;
+    const ext = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
+    const invite = repo ? ext(`https://github.com/${repoPath}/invitations`, `github.com/${esc(repoPath)}/invitations`) : '<code>github.com/leader-username/project-name/invitations</code>';
+    const toc = [['g-rules', 'Golden rules'], ['g-setup', 'A · One-time setup'], ['g-weekly', 'B · Every week'], ['g-problems', 'C · Problems & fixes'], ['g-videos', 'D · Videos']];
+    return `<div class="page-head"><div><div class="eyebrow">Student guide</div><h1>Using GitHub for your capstone project</h1>
+        <p>Step by step, for students who have never used GitHub. Do <strong>Part A once</strong> at the start of the semester, then <strong>Part B every week</strong>.</p></div>
+        <div class="actions no-print"><button class="btn" id="guide-copy">🔗 Copy link</button><button class="btn" onclick="window.print()">🖨 Print</button></div></div>
+      <nav class="guide-toc no-print" aria-label="Guide sections">${toc.map(([id, t]) => `<button class="chip" data-jump="${id}">${t}</button>`).join('')}</nav>
+      <div class="callout" style="margin-bottom:16px">${st
+        ? `The commands below are filled in for you: GitHub username <strong>${esc(user)}</strong>${repo ? `, group repository <strong>${esc(repoPath)}</strong>` : ''}.`
+        : `In the commands below, replace <code>your-username</code> with your GitHub username and <code>leader-username/project-name</code> with your group's repository. Tip: sign in on the <a href="#/">first page</a> as a <strong>Group</strong> and this guide fills them in for you.`}</div>
+
+      <section class="card" id="g-rules"><h2>⭐ Golden rules</h2><ul class="g-rules">
+        <li>Always use <strong>your own</strong> GitHub account — never a friend's, a teacher's or the lab's.</li>
+        <li>Submit only through <strong>My tasks</strong> in this tracker. Never fork or edit the tracker's own repository on GitHub.</li>
+        <li><strong>Every student</strong> submits an individual task every week; <strong>one member</strong> (usually the group leader) also submits the group report.</li>
+        <li>Made a mistake? <strong>Edit</strong> your report on GitHub — don't submit a new one.</li>
+        <li>Never share your GitHub password or sign-in codes with anyone.</li>
+      </ul></section>
+
+      <section class="card section" id="g-setup"><h2>Part A — One-time setup</h2><p class="muted small">At the start of the semester, before week 1.</p><ol class="g-steps">
+        ${step('A1', 'Create your GitHub account', `<p>Go to ${ext('https://github.com/signup', 'github.com/signup')}, choose a simple username (for example <code>rajat-patil</code>) and verify your email. Write your username down and give it to your group leader.</p>`)}
+        ${step('A2', 'Group leader: create the group repository', `<p>On GitHub click <strong>+</strong> (top right) → <strong>New repository</strong> → type a name (for example <code>smart-attendance</code>) → choose <strong>Public</strong> → tick <strong>Add a README file</strong> → <strong>Create repository</strong>.</p><p class="small muted">It must be <strong>Public</strong> so the tracker can check your commits.</p>`)}
+        ${step('A3', 'Group leader: add your team members', '<p>Open the repository → <strong>Settings</strong> → <strong>Collaborators</strong> → <strong>Add people</strong> → type each member\'s GitHub username → <strong>Add</strong>. GitHub emails each member an invitation.</p>')}
+        ${step('A4', 'Members: accept the invitation', `<p>Open the invitation email from GitHub, or go to ${invite} while signed in as <strong>yourself</strong> → <strong>Accept invitation</strong>.</p><p class="small muted">“404 – Page not found”? You are signed in to GitHub as someone else. Sign out, sign in with your own account and open the link again.</p>`)}
+        ${step('A5', 'Get your group registered', '<p>Each group is registered once — by the project coordinator, or by one member using <em>Register your group</em> on the first page — with the project title, the repository link and every member\'s <strong>roll number and GitHub username</strong>.</p><p class="small muted">To check: on the first page choose <strong>Group</strong>, pick your group and type your username. If it isn\'t accepted, ask the coordinator to correct the registration.</p>')}
+        ${step('A6', 'Install Git', `<p>Download Git from ${ext('https://git-scm.com/downloads', 'git-scm.com/downloads')} and install it with the default options. This also installs <strong>Git Bash</strong> — use it for all the commands in this guide.</p><p class="small muted">To open Git Bash in a folder: right-click inside the folder → <em>Show more options</em> → <strong>Open Git Bash here</strong>.</p>`)}
+        ${step('A7', 'Copy the project to your computer', `<p>Open Git Bash in the folder where you keep your projects and run:</p>${code(`git clone https://${user}@github.com/${repoPath}.git\ncd ${folder}`)}<p class="small muted">Your username before <code>@github.com</code> makes Git sign in as <strong>you</strong>, even on a shared lab computer. The first time you push, a <em>Connect to GitHub</em> window opens: choose <strong>Sign in with your browser</strong> and authorise.</p>`)}
+        ${step('A8', 'Tell Git your name', `<p>Inside the project folder run (with the email of your GitHub account):</p>${code(`git config user.name "${st ? st.member.name : 'Your Name'}"\ngit config user.email "you@example.com"`)}<p class="small muted">Use the same email as your GitHub account, so your commits show your name and picture on GitHub.</p>`)}
+      </ol></section>
+
+      <section class="card section" id="g-weekly"><h2>Part B — Every week</h2>
+        <p class="muted small">Week 1 starts on ${fmtDate(c.semesterStart)}. Each week's reports are due by the end of that week plus ${plural(c.graceDays || 0, 'grace day')}${c.semesterEnd ? `; week ${esc(c.totalWeeks)} ends on ${fmtDate(c.semesterEnd)}` : ''}. Reports after the due date are marked <strong>Late</strong>.</p>
+        <ol class="g-steps">
+        ${step('B1', 'Save your work to GitHub (commit and push)', `<p>In Git Bash, inside your project folder:</p>${code('git pull\ngit add .\ngit commit -m "Week 3: login page form validation"\ngit push')}<p class="small muted"><code>git pull</code> first brings in your teammates' latest work. Write a message that says what you did.</p>`)}
+        ${step('B2', 'Copy your commit ID', `${code('git log --oneline -5')}<p>The first word of each line (for example <code>4f55ac1</code>) is a <strong>commit ID</strong>. You can also open your repository on GitHub → <strong>Commits</strong> → click the copy button next to your commit. On <em>My tasks</em>, <strong>Load my commits</strong> can fill them in for you.</p>`)}
+        ${step('B3', 'Check you are signed in to GitHub as yourself', `<p>Open ${ext('https://github.com', 'github.com')} and look at the picture at the top right. If it is someone else's account: click it → <strong>Sign out</strong>, then sign in with your own.</p><p class="callout warn small">Your report is saved under <strong>whichever GitHub account is signed in</strong> in the browser — not the username you type in the tracker.</p>`)}
+        ${step('B4', 'Sign in to the tracker', '<p>On the <a href="#/">first page</a> choose <strong>Group</strong>, select your group number, type your GitHub username → <strong>Enter</strong>. You land on <strong>My tasks</strong>.</p>')}
+        ${step('B5', 'Submit your individual task — every student', '<p>On <em>My tasks</em>, under <strong>Submit weekly task</strong>, fill in what you did, your module, the commit IDs and hours → <strong>Submit on GitHub</strong>. GitHub opens with everything filled in: check it and click <strong>Create</strong>.</p>')}
+        ${step('B6', 'Group report — one member', '<p>Once a week for the whole group, usually by the group leader: on <em>My tasks</em>, under <strong>Group weekly report</strong>, fill in the activities completed, the milestone reached and the commit IDs → submit the same way. If it is submitted twice, the latest one counts.</p>')}
+        ${step('B7', 'Check the bot’s reply', '<p>Within about 2 minutes a bot comments on your report: ✅ everything is fine, or ⚠️ with what to fix (for example, a commit ID that was not found).</p><p>To fix something, open your report on GitHub → <strong>•••</strong> (top right of your report) → <strong>Edit</strong> → correct it → <strong>Update comment</strong>. Don\'t submit a new report.</p>')}
+        ${step('B8', 'Read your teacher’s review', '<p>Your teacher marks the report <strong>Approved</strong> or <strong>Needs revision</strong> and adds remarks and marks. GitHub emails you. If it needs revision, edit your report as in B7.</p>')}
+      </ol></section>
+
+      <section class="card section" id="g-problems"><h2>Part C — Problems and fixes</h2>
+        <div class="table-wrap"><table class="data g-table"><thead><tr><th>You see</th><th>What it means</th><th>What to do</th></tr></thead><tbody>
+          <tr><td><code>Permission to … denied to <em>someone-else</em></code> (error 403) when you run <code>git push</code></td><td>Git signed in with another person's account, or you haven't accepted the invitation yet.</td>
+            <td>Accept the invitation (A4). Then, in your project folder, run:${code(`git remote set-url origin https://${user}@github.com/${repoPath}.git\ngit push`)}Still another person's name? This computer's Git uses a saved GitHub login. Run these two lines once in your project folder, then push again:${code('git config --local credential.https://github.com.helper ""\ngit config --local --add credential.https://github.com.helper manager')}</td></tr>
+          <tr><td>The invitation link shows <strong>404 – Page not found</strong></td><td>You are signed in to GitHub with a different account.</td><td>Sign out on github.com, sign in as yourself and open the link again.</td></tr>
+          <tr><td><strong>“You need to fork this repository to propose changes”</strong></td><td>You opened the tracker's own repository and tried to edit a file.</td><td>Don't fork it. You never need to change anything there — submit from <em>My tasks</em>.</td></tr>
+          <tr><td><em>My tasks</em> shows <strong>Not submitted</strong>, or the bot says you are <strong>not listed</strong> in the group</td><td>The report was created from someone else's GitHub account.</td><td>Ask your teacher to remove it, sign in to GitHub as yourself (B3) and submit again.</td></tr>
+          <tr><td>The bot says <strong>Commit not found</strong></td><td>The commit isn't pushed yet, the ID has a typo, or it is from another repository.</td><td>Run <code>git push</code>, check the ID with <code>git log --oneline</code>, then edit your report (B7).</td></tr>
+          <tr><td><code>rejected … (fetch first)</code> when you run <code>git push</code></td><td>A teammate pushed before you.</td><td>Run <code>git pull</code>, then <code>git push</code> again.</td></tr>
+          <tr><td>Your username isn't accepted on the first page</td><td>It isn't in your group's registration, or it is spelt differently.</td><td>Check the spelling on your GitHub profile and ask the coordinator to correct the registration.</td></tr>
+          <tr><td>You submitted the same week twice</td><td>The latest one counts; the older one is marked <em>Duplicate</em>.</td><td>Nothing to do — or ask your teacher to remove the extra one.</td></tr>
+        </tbody></table></div></section>
+
+      <section class="card section" id="g-videos"><h2>Part D — Learn GitHub (videos)</h2>
+        <p class="muted small">Full beginner courses on YouTube. Start with the first one; focus on creating a repository, <code>clone</code>, <code>commit</code>, <code>push</code> and collaborators.</p>
+        <div class="table-wrap"><table class="data"><tbody>${GUIDE_VIDEOS.map(([t, ch, meta, url, first]) => `<tr><td>${ext(url, `${esc(t)} ↗`)}${first ? ' <span class="chip ok">Start here</span>' : ''}</td><td>${esc(ch)}</td><td class="muted small">${esc(meta)}</td></tr>`).join('')}</tbody></table></div></section>
+      <p class="muted small no-print" style="margin-top:16px">How reports, reviews and marks work: <a href="#/help">Help</a>.</p>`;
   }
 
   // ------------------------------------------------------ faculty views --
@@ -1336,9 +1417,10 @@
             <button class="btn primary" type="submit">Enter</button>
           </form>
           ${groups.length ? '' : '<p class="callout warn small">No groups are registered yet. One member of each group registers it first.</p>'}
-          <p class="small muted">New group? <a href="${esc(newIssueUrl('1-group-registration.yml'))}" target="_blank" rel="noopener">Register your group on GitHub ↗</a></p></section>
+          <p class="small muted">New group? <a href="${esc(newIssueUrl('1-group-registration.yml'))}" target="_blank" rel="noopener">Register your group on GitHub ↗</a></p>
+          <p class="small"><a href="#/guide">📗 New to GitHub? Read the student guide</a></p></section>
       </div>
-      <p class="muted small" style="text-align:center;margin-top:20px"><a href="#/help">How it works</a>${DEMO ? '' : ' · <a href="?demo#/">Try the demo with sample data</a>'}</p>`;
+      <p class="muted small" style="text-align:center;margin-top:20px"><a href="#/guide">Student guide</a> · <a href="#/help">How it works</a>${DEMO ? '' : ' · <a href="?demo#/">Try the demo with sample data</a>'}</p>`;
   }
 
   function wireLogin() {
@@ -1390,7 +1472,7 @@
     const weekOpts = weeks().filter((w) => w <= Math.max(cw, 1)).reverse();
     return `<div class="page-head"><div><div class="eyebrow">My tasks</div><h1>Welcome, ${esc(m.name)}</h1>
         <p><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> ${esc(g.title)}</a> · Roll no. ${esc(m.roll || '—')} · GitHub <strong>${esc(m.github)}</strong> · Teacher: ${esc(groupFacultyName(g))}</p></div>
-        <div class="actions">${reportButtons({ pdf: pdfFor((f) => f.kind === 'student' && f.student === st.key), print: printHref('student=' + encodeURIComponent(st.key)), label: 'my report' })}</div></div>
+        <div class="actions"><a class="btn" href="#/guide">📗 Student guide</a>${reportButtons({ pdf: pdfFor((f) => f.kind === 'student' && f.student === st.key), print: printHref('student=' + encodeURIComponent(st.key)), label: 'my report' })}</div></div>
       <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
         <div class="kpi"><div class="label">${S.ds.currentWeek ? 'Current week' : 'Semester starts'}</div><div class="value">${S.ds.currentWeek ? `Week ${S.ds.currentWeek}` : fmtDate(c.semesterStart)}</div><div class="sub">${S.ds.currentWeek ? `due ${fmtDate(dueDate(S.ds.currentWeek))}` : `${c.totalWeeks} weeks`}</div></div>
         <div class="kpi"><div class="label">My submissions</div><div class="value">${mine.size}</div><div class="sub">${missing.length ? `<span style="color:var(--critical-text)">${missing.length} missing</span>` : 'none missing'}</div></div>
@@ -1553,6 +1635,7 @@
         <a class="btn sm" href="${esc(repo)}/issues" target="_blank" rel="noopener">All submissions on GitHub ↗</a>
         <a class="btn sm" href="#/faculty">Faculty dashboards</a><a class="btn sm" href="#/reports">PDF reports</a>
         <a class="btn sm" href="${esc(repo)}#starting-a-new-batch-next-academic-year" target="_blank" rel="noopener">📘 New batch checklist ↗</a>
+        <a class="btn sm" href="#/guide">📗 Student guide (share with students)</a>
       </div></section>`;
   }
 
@@ -1706,13 +1789,13 @@
     const r = role();
     const st = r === 'student' ? student() : null;
     const ownIssue = (n) => { const x = S.idx.byIssue.get(Number(n)); return !!x && !!st && x.groupId === st.group.id; };
-    const studentOk = st && (['', 'me', 'help', 'reports', 'submit'].includes(top) || (top === 'group' && parts[1] === st.group.id)
+    const studentOk = st && (['', 'me', 'help', 'guide', 'reports', 'submit'].includes(top) || (top === 'group' && parts[1] === st.group.id)
       || (top === 'report' && (!S.idx.byIssue.has(Number(parts[1])) || ownIssue(parts[1]))) || (top === 'student' && st.group.members.some((x) => memberKey(x) === String(parts[1] || '').toLowerCase())));
     const facultyOk = r !== 'faculty' || !['group', 'report', 'student'].includes(top)
       || (top === 'group' && inScope(parts[1]))
       || (top === 'report' && (!S.idx.byIssue.has(Number(parts[1])) || inScope(S.idx.byIssue.get(Number(parts[1])).groupId)))
       || (top === 'student' && inScope((S.idx.studentByKey.get(String(parts[1] || '').toLowerCase()) || {}).groupId));
-    if (!r && top !== 'help') html = viewLogin();
+    if (!r && top !== 'help' && top !== 'guide') html = viewLogin();
     else if (!facultyOk) html = `<div class="card gate"><h2>Not one of your groups</h2><p class="muted">Faculty can open only the groups assigned to them${myFaculty() ? ` (${myFaculty().groups.map(esc).join(', ')})` : ''}.</p><a class="btn primary" href="${myFaculty() ? facultyHref(myFaculty()) : '#/'}">Go to my dashboard</a></div>`;
     else if (r === 'student' && !studentOk) html = '<div class="card gate"><h2>Not available</h2><p class="muted">Students can see their own group\'s pages only.</p><a class="btn primary" href="#/me">Go to My tasks</a></div>';
     else switch (top) {
@@ -1734,6 +1817,7 @@
       }
       case 'submit': html = r === 'student' ? (location.replace('#/me'), '') : viewSubmit(q); break;
       case 'help': html = viewHelp(); break;
+      case 'guide': html = viewGuide(); break;
       case 'reports': html = viewReports(); break;
       default: html = notFound();
     }
@@ -1751,6 +1835,14 @@
       $$('[data-tab]', app).forEach((x) => x.classList.toggle('active', x === b));
       $$('[data-panel]', app).forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.tab; });
     }));
+    if (top === 'guide') {
+      const cp = $('#guide-copy', app);
+      if (cp) cp.onclick = async () => {
+        const url = location.origin + location.pathname + '#/guide';
+        try { await navigator.clipboard.writeText(url); toast('Link copied — share it with your students.'); } catch { prompt('Copy this link:', url); }
+      };
+      $$('[data-jump]', app).forEach((b) => b.addEventListener('click', () => { const el = document.getElementById(b.dataset.jump); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
+    }
     const exp = $('#export-all', app);
     if (exp) exp.onclick = () => exportCsv(S.ds.reports.filter((r) => inScope(r.groupId)), `capstone-reports-${today()}.csv`);
     if (top === 'groups' && $('#q')) {
