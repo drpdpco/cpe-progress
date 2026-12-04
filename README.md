@@ -72,6 +72,11 @@ GitHub → Settings → Developer settings → Personal access tokens. After sig
 dashboard; **✎ Enter marks** and **✎ Add remark** save directly (as GitHub comments under the faculty's account).
 Faculty dashboards, the review queue and the consolidated marksheet are shown only to signed-in faculty.
 
+The key decides who you are; the button only has to match it. **Faculty sign in** accepts only keys of accounts listed
+under `faculty` in `config.json` (it refuses the admin's key), and **Admin sign in** accepts only the admin's key.
+An admin who is also listed as faculty and uses Faculty sign in gets only the faculty view. The admin's key gives
+admin rights on GitHub itself, so keep it as private as a password: never paste it on a shared or a teacher's computer.
+
 ### Assessing
 
 Each faculty is assigned 4–5 groups in `config.json` and assesses the individual students of those

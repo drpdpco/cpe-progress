@@ -86,7 +86,8 @@
     return null;
   }
   const me = () => (S.user && roleFor(S.user.login) ? S.user : null);
-  const isCoordinator = () => !!me() && roleFor(me().login) === 'coordinator';
+  // A coordinator who is also listed as faculty and used Faculty sign in gets only the faculty view (as: 'faculty').
+  const isCoordinator = () => !!me() && roleFor(me().login) === 'coordinator' && me().as !== 'faculty';
   const myFaculty = () => (me() ? S.idx.facultyByKey.get(me().login.toLowerCase()) || null : null);
   /** Can the signed-in user give marks to this group? Mirrors the server-side rule in core.canAssess. */
   const canAssessGroup = (g) => !!me() && (isCoordinator() || !!(g && g.faculty && g.faculty.github.toLowerCase() === me().login.toLowerCase()));
@@ -197,6 +198,9 @@
         }
         if (!roleFor(user.login)) throw new Error('Not a faculty account.');
         if (kind === 'admin' && roleFor(user.login) !== 'coordinator') throw new Error(`The GitHub account "${user.login}" is not an admin. Use Faculty sign in instead.`);
+        // The door decides the role: the admin's key is refused at Faculty sign in (unless the admin is also listed as faculty, who then gets only the faculty view).
+        if (kind === 'faculty' && !S.idx.facultyByKey.has(user.login.toLowerCase())) throw new Error(`This sign-in key belongs to the admin account "${user.login}", not to a faculty member. Use Admin sign in for it, or enter your own faculty sign-in key here.`);
+        user.as = kind;
         stuStore.clear();
         S.studentSession = null;
         auth.save(user, $('#signin-remember').checked);
