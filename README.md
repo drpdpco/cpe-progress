@@ -111,7 +111,7 @@ the GitHub release **progress-reports**; the dashboard's **Reports** page links 
   scores, status), the weekly marks of every member, each member's individual progress, milestones with target weeks,
   and signature blocks (`reportSignatures` in `config.json`);
 - one per student, a consolidated marksheet, and one file with all groups;
-- **Format K-6** (MSBTE Self Learning Assessment sheet), one per teacher and one with every teacher.
+- **Format K-6** (MSBTE Self Learning Assessment sheet) for the whole class.
 
 Until week 15 closes the reports are marked *Provisional — up to week N*; the first nightly run after the last
 week's due date produces the **final** reports. To regenerate immediately: *Actions → Sync reports & deploy
@@ -120,25 +120,25 @@ the browser via **🖨 Print** (`print.html`).
 
 ### Format K-6
 
-Teachers find **📋 Format K-6** on their faculty dashboard, on **Marks** and on **Reports**; the admin gets
-every teacher's sheet. Each row is one student (sorted by roll no.): roll no., enrolment no., exam seat no., name,
-a **✓ Wk N** under each SLA activity (the `milestones` — N is the week the group reported it), and the final
-marks out of `finalMarksOutOf`. Download it as a **PDF** (nightly), **🖨 Print** it, or **⬇ K-6 Excel** for an
-`.xlsx` in the same layout. Until the last week closes it is marked *Provisional*; the first nightly run after
-that produces the final K-6 with the final marksheet. Header values (institute code and name, program,
-semester, subject, minimum marks) are in `k6` in `config.json`.
+**Admin only** (home page, **Marks** and **Reports**). One sheet for the whole class, whichever teacher
+assesses each student: roll no., enrolment no., exam seat no., name, a **✓ Wk N** under each SLA activity (the
+`milestones` — N is the week the student's group reported it) and the final marks out of `finalMarksOutOf`.
+Get it as a **PDF** (nightly, next to the marksheets), **🖨 Print** it, or **⬇ K-6 Excel** for an `.xlsx` in the
+department layout. Header values (institute code and name, program, semester, subject, subject teacher,
+minimum marks) are in `k6` in `config.json`.
 
-**Enrolment and exam seat numbers** are not part of group registration. The admin lists them once in
-**`students.csv`** (Admin → *✎ Enrolment & seat numbers*), one student per line:
+**Student list.** Admin → **⬆ Upload student list**: an Excel (.xlsx) or CSV file with a heading row
+*Roll no · Name · Enrolment no · Exam seat no* and one student per row (a filled-in K-6 sheet works too).
+Before saving, the dashboard checks the file: students matched to registered groups by roll no. (`01` = `1`) or
+exact name, students not in any group, registered students missing from the list, missing numbers and duplicate
+roll numbers. **Save list** stores it in this repository as `students.csv` with the admin's sign-in key (it needs
+`public_repo`), and the K-6 updates in about 2 minutes. Upload again to correct it; each upload replaces the list.
+Once a list is uploaded it decides who is on the K-6 and how names are spelled.
 
-```csv
-Roll no,Name,Enrolment no,Exam seat no
-1,Aarav Patel,2200240001,110101
-```
-
-Rows are matched to registered students by roll no. (as written in the group registration; `01` = `1`), or by
-the exact name. You can also paste the columns from Excel. The admin panel shows how many students matched.
-Like everything in this public repository, the file is visible to anyone.
+**Provisional → final.** The K-6 is sorted by **roll no.** and stamped *Provisional* (with the reason) until both:
+the last week has closed, and every student in the list has an enrolment and exam seat no. Then it is **final**, has no
+stamp, and is sorted by **exam seat no.** Print and Excel are final at once; the final PDF comes with the next
+nightly run (or *⟳ Regenerate PDFs now*).
 
 ## Administration
 
@@ -153,7 +153,7 @@ Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 | `marksPerWeek`, `finalMarksOutOf` | Weekly marks scale and the scaled final total. |
 | `milestones` | `{ "name", "from", "to" }` — each milestone with its planned weeks (e.g. Testing & bug fixing, weeks 11–13). The weekly report form lists them with their weeks; keep the names in `.github/ISSUE_TEMPLATE/2-weekly-report.yml` in sync. A milestone not completed by the end of its last planned week is shown as overdue. |
 | `reportSignatures` | Signature lines printed at the bottom of PDF reports. |
-| `k6` | Format K-6 header: `institute` (code and name), `program`, `semester`, `subject`, `minimumMarks`. |
+| `k6` | Format K-6 header: `institute` (code and name), `program`, `semester`, `subject`, `subjectTeacher`, `minimumMarks`. |
 | `institute`, `courseName`, `semester`, `academicYear` | Shown in the header. |
 
 **Private group repositories:** the default Action token can only read public repositories. To verify
@@ -221,8 +221,8 @@ npm run serve                 # http://localhost:5173  (add ?demo for sample dat
 | `scripts/lib/core.js` | Pure parsing/validation/dataset logic (tested) |
 | `scripts/sync.js` | GitHub API sync: verification comments, labels, `data.json` |
 | `scripts/sample-data.js` | Sample dataset generator for demo mode |
-| `students.csv` | Enrolment and exam seat numbers for Format K-6 (admin edits) |
-| `web/k6.js` | Format K-6: print pages and the Excel file (shared by dashboard, print view and tests) |
+| `students.csv` | Class list for Format K-6: roll no., name, enrolment and exam seat no. (admin uploads it from the dashboard) |
+| `web/k6.js` | Format K-6 sheet, Excel file, and reading/matching the student list (shared by dashboard, print view, sync and tests) |
 | `web/` | Static dashboard (HTML/CSS/vanilla JS) |
 | `test/` | `node --test` unit tests |
 

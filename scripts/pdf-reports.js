@@ -7,7 +7,7 @@
  *   node scripts/pdf-reports.js --site _site --out pdf-out [--demo] [--only groups|students|combined]
  *
  * Writes one PDF per group, one per student, a combined all-groups PDF, the consolidated and
- * per-teacher marksheets and Format K-6 sheets, plus reports.json describing them.
+ * per-teacher marksheets and Format K-6, plus reports.json describing them.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -126,8 +126,7 @@ async function main() {
     const facs = new Map();
     for (const gr of ds.groups) if (gr.faculty) facs.set(gr.faculty.github.toLowerCase(), gr.faculty);
     for (const [key, f] of facs) jobs.push({ name: `marksheet-${safe(f.github)}.pdf`, kind: 'faculty-marksheet', faculty: key, title: `Marksheet — ${f.name}`, q: `marksheet=1&faculty=${encodeURIComponent(key)}` });
-    if (ds.groups.length) jobs.push({ name: 'k6-all-teachers.pdf', kind: 'combined', title: 'Format K-6 — all teachers', q: 'k6=1' });
-    for (const [key, f] of facs) jobs.push({ name: `k6-${safe(f.github)}.pdf`, kind: 'faculty-k6', faculty: key, title: `Format K-6 — ${f.name}`, q: `k6=1&faculty=${encodeURIComponent(key)}` });
+    if (ds.groups.length || (ds.studentList && ds.studentList.rows)) jobs.push({ name: 'k6.pdf', kind: 'k6', title: 'Format K-6 (SLA) — whole class', q: 'k6=1' });
   }
   for (const g of ds.groups) {
     if (!only || only === 'groups') jobs.push({ name: `${safe(g.id)}-progress-report.pdf`, kind: 'group', group: g.id, title: `${g.id} — ${g.title}`, q: `group=${encodeURIComponent(g.id)}` });

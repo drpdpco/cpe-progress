@@ -1,13 +1,22 @@
-/* Format K-6 — MSBTE "Self Learning Assessment (SLA)" sheet, one per subject teacher.
- * Each SLA activity is a milestone from config.json: the cell shows ✓ and the week the group
- * reported it. The last column is the student's final marks (out of finalMarksOutOf).
- * Enrolment / exam seat numbers come from students.csv (members' `enrolment` / `seatNo`).
+/* Format K-6 — MSBTE "Self Learning Assessment (SLA)" sheet for the whole class (admin only).
+ * One row per student: roll no., enrolment no., exam seat no., name, "✓ Wk N" under each SLA activity
+ * (the milestones in config.json, as reported by the student's group) and the final marks.
  *
- *   K6.sheets(ds, facultyKey?)        → [{ teacher, groups, rows }]   (all teachers when no key)
- *   K6.html(ds, facultyKey?, opts)    → printable A4 portrait pages (print.html?k6=1)
- *   K6.xlsx(ds, facultyKey?)          → Uint8Array, an Excel workbook (one worksheet per teacher)
+ * The student list (students.csv, uploaded by the admin) decides who is on the sheet and supplies the
+ * names, enrolment and exam seat numbers; without it the registered group members are used.
+ * Rows are sorted by roll no. The K-6 is final once the last week has closed and every student has an
+ * enrolment and exam seat no. — then it is sorted by exam seat no.
  *
- * Shared by the dashboard, print.html and the Node tests, so it has no dependencies.
+ *   K6.sheet(ds)                     → { rows, final, missing, listed, status }
+ *   K6.html(ds, opts)                → printable A4 portrait page (print.html?k6=1)
+ *   K6.xlsx(ds)                      → Uint8Array, Excel workbook in the department layout
+ *   K6.csvRows(text) / K6.readXlsxRows(bytes) → rows of cells from a CSV or Excel file
+ *   K6.parseStudentRows(rows)        → [{ roll, name, enrolment, seat }]
+ *   K6.matchStudents(groups, list)   → how the list matches the registered students
+ *   K6.applyStudentList(groups, list) → copies enrolment / seat no. onto members (used by sync)
+ *   K6.toCsv(list)                   → students.csv text
+ *
+ * Shared by the dashboard, print.html, scripts/lib/core.js and the tests, so it has no dependencies.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -24,6 +33,7 @@
     program: '',
     semester: '',
     subject: '',
+    subjectTeacher: '',
     minimumMarks: '',
     signatures: ['Name & Sign of Faculty', 'Coordinator', 'Principal'],
   };
@@ -32,6 +42,7 @@
   const fmtNum = (n) => (Number.isInteger(n) ? String(n) : Number(n).toFixed(1).replace(/\.0$/, ''));
   const memberKey = (m) => String(m.github || m.roll || m.name || '').toLowerCase();
   const tick = (w) => (w ? `✓ Wk ${w}` : '');
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
   function milestones(cfg) {
     return (cfg.milestones || []).map((m) => (typeof m === 'string' ? { name: m } : { name: m.name, from: m.from || m.to || m.week, to: m.to || m.week }));
@@ -56,66 +67,62 @@
     return { outOf, final, done };
   }
 
-  const byRoll = (a, b) => (!a.roll - !b.roll) || a.roll.localeCompare(b.roll, 'en', { numeric: true, sensitivity: 'base' }) || a.name.localeCompare(b.name);
+  const cmp = (a, b) => (!a - !b) || a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
+  const byRoll = (a, b) => cmp(a.roll, b.roll) || a.name.localeCompare(b.name);
+  const bySeat = (a, b) => cmp(a.seat, b.seat) || byRoll(a, b);
 
-  /** One sheet per subject teacher (in config order); groups without a teacher go last. */
-  function sheets(ds, facultyKey) {
-    const fk = facultyKey ? String(facultyKey).toLowerCase() : null;
+  // ------------------------------------------------------------ the sheet --
+  function sheet(ds) {
     const ix = index(ds);
     const ms = milestones(ds.config);
-    const teachers = (ds.config.faculty || []).filter((f) => f && typeof f === 'object' && f.github)
-      .map((f) => ({ key: String(f.github).toLowerCase(), name: f.name || f.github }));
-    const byTeacher = new Map();
-    for (const g of ds.groups || []) {
-      const k = g.faculty && g.faculty.github ? String(g.faculty.github).toLowerCase() : '';
-      if (fk && k !== fk) continue;
-      if (!byTeacher.has(k)) byTeacher.set(k, []);
-      byTeacher.get(k).push(g);
+    const info = new Map();
+    for (const g of ds.groups || []) for (const m of g.members || []) info.set(memberKey(m), { m, g });
+    const row = (roll, enrolment, seat, name, key) => {
+      const hit = key ? info.get(key) : null;
+      const done = (hit && ix.done.get(hit.g.id)) || new Map();
+      return {
+        roll: String(roll || ''), enrolment: String(enrolment || ''), seat: String(seat || ''), name: String(name || (hit ? hit.m.name : '') || ''),
+        group: hit ? hit.g.id : null, registered: !!hit, activities: ms.map((x) => done.get(x.name) || null), marks: hit ? ix.final(key) : 0,
+      };
+    };
+    const entries = ds.studentList && Array.isArray(ds.studentList.entries) && ds.studentList.entries.length ? ds.studentList.entries : null;
+    const rows = entries
+      ? entries.map((e) => row(e.roll, e.enrolment, e.seat, e.name, e.member))
+      : [...info.entries()].map(([k, { m }]) => row(m.roll, m.enrolment, m.seatNo, m.name, k));
+    const missing = rows.filter((r) => !r.enrolment || !r.seat).length;
+    const final = !!ds.semesterComplete && rows.length > 0 && !missing;
+    rows.sort(final ? bySeat : byRoll);
+    let status = null;
+    if (!final) {
+      const parts = [];
+      if (!ds.semesterComplete) parts.push(ds.currentWeek ? `up to week ${ds.currentWeek} of ${ds.config.totalWeeks}` : 'semester not started yet');
+      if (!rows.length) parts.push('no students yet');
+      else if (missing) parts.push(`enrolment / seat no. missing for ${plural(missing, 'student')}`);
+      status = `Provisional — ${parts.join(' · ')}`;
     }
-    const keys = fk ? [fk] : [...teachers.map((t) => t.key).filter((k) => byTeacher.has(k)), ...[...byTeacher.keys()].filter((k) => !teachers.some((t) => t.key === k))];
-    return keys.map((k) => {
-      const groups = byTeacher.get(k) || [];
-      const t = teachers.find((x) => x.key === k);
-      const name = t ? t.name : k ? (groups[0] && groups[0].faculty && groups[0].faculty.name) || k : 'Not assigned';
-      const rows = [];
-      for (const g of groups) {
-        const d = ix.done.get(g.id) || new Map();
-        for (const m of g.members || []) {
-          rows.push({
-            roll: String(m.roll || ''), enrolment: String(m.enrolment || ''), seat: String(m.seatNo || ''), name: String(m.name || ''), group: g.id,
-            activities: ms.map((x) => d.get(x.name) || null), marks: ix.final(memberKey(m)),
-          });
-        }
-      }
-      rows.sort(byRoll);
-      return { teacher: { key: k, name }, groups: groups.map((g) => g.id), rows };
-    });
+    return { rows, final, missing, listed: !!entries, status };
   }
 
-  function status(ds) {
-    if (ds.semesterComplete) return null;
-    return ds.currentWeek ? `Provisional — up to week ${ds.currentWeek} of ${ds.config.totalWeeks}` : 'Provisional — semester not started yet';
-  }
+  const rollChars = (rows) => Math.max(0, ...rows.map((r) => r.roll.length));
 
   // ------------------------------------------------------------ print / PDF --
-  function html(ds, facultyKey, { demo = false } = {}) {
+  function html(ds, { demo = false } = {}) {
     const cfg = ds.config;
     const k = settings(cfg);
     const ms = milestones(cfg);
     const outOf = index(ds).outOf;
-    const st = status(ds);
-    const list = sheets(ds, facultyKey);
-    if (!list.length) return '<section class="page k6"><p>No registered groups yet.</p></section>';
+    const sh = sheet(ds);
     // Column shares follow the template's widths; a wider roll no. column borrows from the name column.
-    return list.map((sh) => { const rollPct = rollChars(sh) > 3 ? 8 : 4; return `<section class="page k6">
+    const rollPct = rollChars(sh.rows) > 3 ? 8 : 4;
+    return `<section class="page k6">
       <div class="k6-top"><div class="k6-board">${esc(k.board)}</div><div class="k6-form">${esc(k.formNo)}</div></div>
       <div class="k6-title">${esc(k.title)}</div>
       <div class="k6-sub">${esc(k.subtitle)}</div>
       ${k.institute ? `<div class="k6-inst">Institute Code and Name : ${esc(k.institute)}</div>` : ''}
       <div class="k6-meta">
-        <div><u>Academic Year : ${esc(cfg.academicYear || '')}</u></div><div><u>Semester : ${esc(k.semester || cfg.semester || '')}</u></div><div class="r">${st ? `<span class="stamp">${esc(st)}</span>` : ''}</div>
+        <div><u>Academic Year : ${esc(cfg.academicYear || '')}</u></div><div><u>Semester : ${esc(k.semester || cfg.semester || '')}</u></div><div class="r">${sh.status ? `<span class="stamp">${esc(sh.status)}</span>` : ''}</div>
         <div><u>Program : ${esc(k.program)}</u></div><div class="c"><u>Minimum Marks : ${esc(k.minimumMarks)}</u></div><div class="r big"><u>Subject : ${esc(k.subject)}</u></div>
-        <div></div><div></div><div class="c"><u>Subject Teacher : ${esc(sh.teacher.name)}</u></div>
+        <div></div><div></div><div class="c"><u>Subject Teacher : ${esc(k.subjectTeacher)}</u></div>
       </div>
       <table class="k6t"><colgroup><col style="width:${rollPct}%"><col style="width:9%"><col style="width:6.5%"><col style="width:${19.5 - rollPct}%">${ms.map(() => `<col style="width:${(51.5 / Math.max(ms.length, 1)).toFixed(2)}%">`).join('')}<col style="width:7%"><col style="width:6.5%"></colgroup>
         <thead><tr><th rowspan="2">Roll no</th><th rowspan="2">Enrolment No</th><th rowspan="2">Exam Seat No</th><th rowspan="2">Name of the student</th>
@@ -123,13 +130,11 @@
           <tr>${ms.map((m) => `<th class="act">${esc(m.name)}</th>`).join('')}</tr></thead>
         <tbody>${sh.rows.map((r) => `<tr><td>${esc(r.roll)}</td><td>${esc(r.enrolment)}</td><td>${esc(r.seat)}</td><td class="l">${esc(r.name)}</td>
           ${r.activities.map((w) => `<td>${esc(tick(w))}</td>`).join('')}<td><strong>${esc(fmtNum(r.marks))}</strong></td><td></td></tr>`).join('')
-          || `<tr><td colspan="${ms.length + 6}" class="l">No registered groups are assigned to this teacher yet.</td></tr>`}</tbody></table>
+          || `<tr><td colspan="${ms.length + 6}" class="l">No students yet.</td></tr>`}</tbody></table>
       <div class="k6-sign">${k.signatures.map((s) => `<div>${esc(s)}</div>`).join('')}</div>
-      ${st ? `<div class="gen">${esc(st)}. Generated on ${esc(new Date(ds.generatedAt).toLocaleString('en-IN'))} from ${esc(ds.repo)}${demo ? ' · SAMPLE DATA' : ''}. The final K-6 is produced after week ${esc(cfg.totalWeeks)} closes.</div>` : ''}
-    </section>`; }).join('');
+      ${sh.status ? `<div class="gen">${esc(sh.status)}. Generated on ${esc(new Date(ds.generatedAt).toLocaleString('en-IN'))} from ${esc(ds.repo)}${demo ? ' · SAMPLE DATA' : ''}. The K-6 is final once week ${esc(cfg.totalWeeks)} has closed and every student has an enrolment and exam seat no.; it is then sorted by exam seat no.</div>` : ''}
+    </section>`;
   }
-  /** Longest roll no. on a sheet: class roll numbers (1–99) keep the template's narrow column. */
-  const rollChars = (sh) => Math.max(0, ...sh.rows.map((r) => r.roll.length));
 
   // ------------------------------------------------------------------ Excel --
   const xml = (s) => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -187,8 +192,6 @@
     const ms = milestones(cfg);
     const n = ms.length;
     const last = 4 + n + 1; // column index of "Student Signature"
-    const L = colName(last);
-    const st = status(ds);
     const rows = new Map(); // row number → { ht, cells: Map(col → xml) }
     const merges = [];
     const put = (r, c, v, s, ht) => {
@@ -206,9 +209,9 @@
     span(2, 0, last, k.title, X.title, 29.25);
     span(3, 0, last, k.subtitle, X.sub, 29.25);
     span(4, 0, last, k.institute ? `Institute Code and Name : ${k.institute}` : '', X.inst, 29.25);
-    span(5, 0, 2, `Academic Year : ${cfg.academicYear || ''}`, X.meta, 27); put(5, 3, `Semester : ${k.semester || cfg.semester || ''}`, X.meta); span(5, 5, last, st || '', X.stamp);
+    span(5, 0, 2, `Academic Year : ${cfg.academicYear || ''}`, X.meta, 27); put(5, 3, `Semester : ${k.semester || cfg.semester || ''}`, X.meta); span(5, 5, last, sh.status || '', X.stamp);
     span(6, 0, 2, `Program : ${k.program}`, X.meta, 25.5); put(6, 3, `Minimum Marks : ${k.minimumMarks}`, X.metaC); span(6, 5, last, `Subject : ${k.subject}`, X.subject);
-    span(7, 5, last, `Subject Teacher : ${sh.teacher.name}`, X.teacher, 24.75);
+    span(7, 5, last, `Subject Teacher : ${k.subjectTeacher}`, X.teacher, 24.75);
 
     // Table header (rows 8–9): fixed columns span both rows, activities sit under "SLA Activities".
     const fixed = [[0, 'Roll no'], [1, 'Enrolment No'], [2, 'Exam Seat No'], [3, 'Name of the student'], [4 + n, `SLA Marks according to LE scheme\n(${index(ds).outOf})`], [last, 'Student Signature']];
@@ -218,18 +221,18 @@
 
     let r = 10;
     for (const s of sh.rows) {
-      put(r, 0, /^\d+$/.test(s.roll) ? Number(s.roll) : s.roll, X.cell, 26.25);
+      put(r, 0, /^(0|[1-9]\d{0,8})$/.test(s.roll) ? Number(s.roll) : s.roll, X.cell, 26.25);
       put(r, 1, s.enrolment, X.cell); put(r, 2, s.seat, X.cell); put(r, 3, s.name, X.name);
       s.activities.forEach((w, i) => put(r, 4 + i, tick(w), X.cell));
       put(r, 4 + n, s.marks, X.cell); put(r, last, null, X.sign);
       r++;
     }
-    if (!sh.rows.length) { span(r, 0, last, 'No registered groups are assigned to this teacher yet.', X.name, 26.25); r++; }
+    if (!sh.rows.length) { span(r, 0, last, 'No students yet.', X.name, 26.25); r++; }
     const foot = r + 3;
     const [f1, f2, f3] = k.signatures;
     span(foot, 2, 4, f1 || '', X.footC, 15.75); put(foot, 6, f2 || '', X.foot); put(foot, Math.max(last - 1, 7), f3 || '', X.foot);
 
-    const rl = rollChars(sh);
+    const rl = rollChars(sh.rows);
     const widths = [rl > 3 ? Math.min(14, Math.round((rl * 1.15 + 1.5) * 100) / 100) : 5.89, 14.44, 11, 35.44, ...ms.map((_, i) => (i ? 15 : 14.55)), 11.33, 12.66];
     const sheetRows = [...rows.keys()].sort((a, b) => a - b).map((rn) => {
       const row = rows.get(rn);
@@ -238,7 +241,7 @@
     }).join('');
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${L}${foot}"/>
+<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${colName(last)}${foot}"/>
 <sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/>
 <cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>
 <sheetData>${sheetRows}</sheetData>
@@ -248,39 +251,205 @@
 </worksheet>`;
   }
 
-  /** Excel sheet names: ≤31 chars, no []:*?/\ and unique. */
-  function sheetNames(list) {
-    const used = new Set();
-    return list.map((sh) => {
-      const base = (`K-6 ${sh.teacher.name}`.replace(/[[\]:*?/\\']/g, ' ').replace(/\s+/g, ' ').trim() || 'K-6').slice(0, 31);
-      let name = base;
-      for (let i = 2; used.has(name.toLowerCase()); i++) name = `${base.slice(0, 31 - String(i).length - 1)} ${i}`;
-      used.add(name.toLowerCase());
-      return name;
-    });
-  }
-
-  function xlsx(ds, facultyKey) {
-    let list = sheets(ds, facultyKey);
-    if (!list.length) list = [{ teacher: { key: '', name: '' }, groups: [], rows: [] }];
-    const names = sheetNames(list);
+  function xlsx(ds) {
+    const sh = sheet(ds);
     const files = [
       { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>
 <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-${list.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>` },
+<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>` },
       { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
       { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews>
-<sheets>${names.map((nm, i) => `<sheet name="${xml(nm)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>
-<definedNames>${names.map((nm, i) => `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${xml(nm.replace(/'/g, "''"))}'!$8:$9</definedName>`).join('')}</definedNames></workbook>` },
+<sheets><sheet name="K-6" sheetId="1" r:id="rId1"/></sheets>
+<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">'K-6'!$8:$9</definedName></definedNames></workbook>` },
       { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${list.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
       { name: 'xl/styles.xml', data: STYLES },
-      ...list.map((sh, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: worksheet(ds, sh) })),
+      { name: 'xl/worksheets/sheet1.xml', data: worksheet(ds, sh) },
     ];
     return zip(files, new Date(ds.generatedAt || Date.now()));
+  }
+
+  // ------------------------------------------------------ the student list --
+  /** One CSV/TSV line → cells (quotes, "" escapes; tab- or semicolon-separated when there is no comma). */
+  function splitCsvLine(line) {
+    const sep = !line.includes(',') && line.includes('\t') ? '\t' : !line.includes(',') && line.includes(';') ? ';' : ',';
+    const out = [];
+    let cur = '';
+    let q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) {
+        if (ch !== '"') cur += ch;
+        else if (line[i + 1] === '"') { cur += '"'; i++; } else q = false;
+      } else if (ch === '"') q = true;
+      else if (ch === sep) { out.push(cur.trim()); cur = ''; } else cur += ch;
+    }
+    out.push(cur.trim());
+    return out;
+  }
+  /** CSV/TSV text → rows of cells. Blank lines and lines starting with # are skipped. */
+  const csvRows = (text) => String(text || '').replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).map(splitCsvLine);
+
+  /**
+   * Rows of cells → [{ roll, name, enrolment, seat }]. The heading row (roll / name / enrol / seat) is
+   * looked for in the first 20 rows, so a filled-in K-6 sheet works too; without one the columns are
+   * roll, name, enrolment, seat. The list ends at the first row with neither a roll no. nor a name.
+   */
+  function parseStudentRows(rows) {
+    const clean = (rows || []).map((r) => (r || []).map((c) => String(c ?? '').replace(/\s+/g, ' ').trim()));
+    let col = { roll: 0, name: 1, enrolment: 2, seat: 3 };
+    let start = 0;
+    const hi = clean.slice(0, 20).findIndex((r) => r.filter((c) => /\broll|enrol|seat|name/i.test(c)).length >= 2);
+    if (hi > -1) {
+      const h = clean[hi].map((c) => c.toLowerCase());
+      const at = (re) => h.findIndex((c) => re.test(c));
+      col = { roll: at(/\broll/), name: at(/name/), enrolment: at(/enrol/), seat: at(/seat/) };
+      start = hi + 1;
+    }
+    const get = (r, i) => (i > -1 && r[i] !== undefined ? r[i] : '');
+    const out = [];
+    for (const r of clean.slice(start)) {
+      const x = { roll: get(r, col.roll), name: get(r, col.name), enrolment: get(r, col.enrolment), seat: get(r, col.seat) };
+      if (!x.roll && !x.name) { if (out.length) break; continue; }
+      out.push(x);
+    }
+    return out;
+  }
+  const parseStudentList = (text) => parseStudentRows(csvRows(text));
+
+  const normRoll = (v) => { const x = String(v || '').trim().toLowerCase().replace(/\s+/g, ''); return /^\d+$/.test(x) ? String(Number(x)) : x; };
+  const normName = (v) => String(v || '').toLowerCase().replace(/[.\s]+/g, ' ').trim();
+
+  /** Matches list rows to registered group members: by roll no. (01 = 1), else by exact name. */
+  function matchStudents(groups, list) {
+    const members = [];
+    for (const g of groups || []) for (const m of g.members || []) members.push({ m, g });
+    const byRollNo = new Map();
+    const byName = new Map();
+    members.forEach(({ m }, i) => {
+      if (m.roll && !byRollNo.has(normRoll(m.roll))) byRollNo.set(normRoll(m.roll), i);
+      if (m.name) { const k = normName(m.name); byName.set(k, byName.has(k) ? -1 : i); }
+    });
+    const used = new Set();
+    const seen = new Set();
+    const duplicates = [];
+    const entries = (list || []).map((e) => {
+      const rk = normRoll(e.roll);
+      if (e.roll) { if (seen.has(rk)) duplicates.push(e.roll); seen.add(rk); }
+      let i = e.roll && byRollNo.has(rk) ? byRollNo.get(rk) : -1;
+      if (i < 0 && e.name && byName.get(normName(e.name)) > -1) i = byName.get(normName(e.name));
+      if (i > -1 && used.has(i)) i = -1; // each registered student is matched once
+      if (i > -1) used.add(i);
+      return { roll: e.roll || '', name: e.name || '', enrolment: e.enrolment || '', seat: e.seat || '', member: i > -1 ? memberKey(members[i].m) : null, group: i > -1 ? members[i].g.id : null };
+    });
+    return {
+      entries,
+      students: members.length,
+      matched: used.size,
+      unmatched: entries.filter((e) => !e.member).map((e) => e.roll || e.name),
+      notListed: members.filter((_, i) => !used.has(i)).map(({ m, g }) => ({ roll: m.roll || '', name: m.name || '', group: g.id })),
+      duplicates,
+      incomplete: entries.filter((e) => !e.enrolment || !e.seat).map((e) => e.roll || e.name),
+    };
+  }
+
+  /** Copies enrolment / exam seat numbers onto the matched members; returns the list summary for data.json. */
+  function applyStudentList(groups, list) {
+    for (const g of groups || []) for (const m of g.members || []) { delete m.enrolment; delete m.seatNo; }
+    if (!list || !list.length) return null;
+    const r = matchStudents(groups, list);
+    const byKey = new Map();
+    for (const g of groups || []) for (const m of g.members || []) byKey.set(memberKey(m), m);
+    for (const e of r.entries) {
+      const m = e.member ? byKey.get(e.member) : null;
+      if (!m) continue;
+      if (e.enrolment) m.enrolment = e.enrolment;
+      if (e.seat) m.seatNo = e.seat;
+    }
+    return { rows: list.length, ...r };
+  }
+
+  function toCsv(list) {
+    const cell = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    return ['Roll no,Name,Enrolment no,Exam seat no', ...list.map((x) => [x.roll, x.name, x.enrolment, x.seat].map(cell).join(','))].join('\n') + '\n';
+  }
+
+  // -------------------------------------------- reading an uploaded .xlsx --
+  const unxml = (s) => String(s).replace(/&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi, (_, d, h, n) => (d ? String.fromCodePoint(+d) : h ? String.fromCodePoint(parseInt(h, 16)) : { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[n.toLowerCase()]));
+  const textOf = (s) => unxml([...String(s).matchAll(/<(?:\w+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?t>/g)].map((m) => m[1]).join(''));
+
+  async function inflateRaw(data) {
+    const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  /** Reads the files of a ZIP (stored or deflated) whose names pass `want`. */
+  async function unzip(bytes, want) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let eocd = -1;
+    for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('This is not an Excel (.xlsx) file.');
+    const dec = new TextDecoder();
+    const out = {};
+    let p = dv.getUint32(eocd + 16, true);
+    for (let n = dv.getUint16(eocd + 10, true); n > 0; n--) {
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('The Excel file is damaged.');
+      const method = dv.getUint16(p + 10, true);
+      const size = dv.getUint32(p + 20, true);
+      const nlen = dv.getUint16(p + 28, true);
+      const name = dec.decode(b.subarray(p + 46, p + 46 + nlen));
+      const off = dv.getUint32(p + 42, true);
+      p += 46 + nlen + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+      if (!want(name)) continue;
+      const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+      const raw = b.subarray(start, start + size);
+      out[name] = dec.decode(method === 8 ? await inflateRaw(raw) : raw);
+    }
+    return out;
+  }
+  const colIndex = (ref) => { let n = 0; for (const ch of String(ref).replace(/\d+$/, '').toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+
+  /** First worksheet of an .xlsx file → rows of cell texts. */
+  async function readXlsxRows(bytes) {
+    const files = await unzip(bytes, (n) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/i.test(n));
+    const rid = (/<(?:\w+:)?sheet\b[^>]*?\s(?:\w+:)?id="([^"]+)"/.exec(files['xl/workbook.xml'] || '') || [])[1];
+    const rel = rid && [...(files['xl/_rels/workbook.xml.rels'] || '').matchAll(/<Relationship\b[^>]*>/g)].map((m) => m[0]).find((t) => t.includes(`Id="${rid}"`));
+    const target = rel ? (/Target="([^"]+)"/.exec(rel) || [])[1] : null;
+    const path = target ? (target.startsWith('/') ? target.slice(1) : `xl/${target}`) : Object.keys(files).filter((n) => /^xl\/worksheets\//i.test(n)).sort()[0];
+    const ws = path && files[path];
+    if (!ws) throw new Error('No worksheet found in the Excel file.');
+    const shared = [...(files['xl/sharedStrings.xml'] || '').matchAll(/<(?:\w+:)?si>([\s\S]*?)<\/(?:\w+:)?si>/g)].map((m) => textOf(m[1]));
+    const rows = [];
+    let next = 0;
+    for (const rm of ws.matchAll(/<(?:\w+:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?row>)/g)) {
+      const rn = Number((/\sr="(\d+)"/.exec(rm[1]) || [])[1]) - 1;
+      const ri = Number.isInteger(rn) && rn >= 0 ? rn : next;
+      next = ri + 1;
+      const cells = [];
+      let ci = 0;
+      for (const cm of (rm[2] || '').matchAll(/<(?:\w+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g)) {
+        const ref = (/\sr="([A-Z]+\d*)"/i.exec(cm[1]) || [])[1];
+        ci = ref ? colIndex(ref) : ci;
+        const type = (/\st="([^"]+)"/.exec(cm[1]) || [])[1];
+        const inner = cm[2] || '';
+        const v = (/<(?:\w+:)?v>([\s\S]*?)<\/(?:\w+:)?v>/.exec(inner) || [])[1];
+        let s = '';
+        if (type === 's') s = shared[Number(v)] ?? '';
+        else if (type === 'inlineStr') s = textOf(inner);
+        else if (v !== undefined) {
+          s = unxml(v);
+          const num = Number(s);
+          if (!type && /e/i.test(s) && Number.isFinite(num)) s = Number.isInteger(num) ? num.toLocaleString('en-US', { useGrouping: false }) : String(num);
+        }
+        cells[ci] = s;
+        ci++;
+      }
+      rows[ri] = Array.from(cells, (c) => c ?? '');
+    }
+    return Array.from(rows, (r) => r || []);
   }
 
   // ------------------------------------------------- minimal ZIP (stored) --
@@ -323,5 +492,8 @@ ${list.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Cont
     return out;
   }
 
-  return { sheets, html, xlsx, status, settings, tick, crc32 };
+  return {
+    sheet, html, xlsx, settings, tick, crc32,
+    splitCsvLine, csvRows, parseStudentRows, parseStudentList, matchStudents, applyStudentList, toCsv, readXlsxRows,
+  };
 }));

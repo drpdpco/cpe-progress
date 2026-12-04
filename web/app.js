@@ -1202,8 +1202,6 @@
         <div class="kpi"><div class="label">Submissions awaiting review</div><div class="value">${s.awaiting}</div></div>
         <div class="kpi"><div class="label">Marking problems</div><div class="value">${problems.length}</div><div class="sub">${problems.length ? 'see below' : 'none'}</div></div>
       </section>
-      <section class="card"><div class="card-head"><h2>📋 Format K-6 (SLA)</h2><div class="actions">${k6Buttons(f.key)}</div></div>
-        <p class="small muted" style="margin:0">${k6Note(s.groups)}</p></section>
       ${!f.placeholder ? `<section class="card"><div class="card-head"><h2>🔔 Email notifications</h2>
         <div class="actions"><a class="btn sm" href="https://github.com/settings/notifications" target="_blank" rel="noopener">Check my GitHub email settings ↗</a>
 </div></div>
@@ -1231,8 +1229,7 @@
     return `<div class="page-head"><div><div class="eyebrow">Assessment</div><h1>Marksheet</h1>
       <p>Weekly marks given by the assessing faculty, out of ${maxWeek()} per week. Total out of ${maxTotal()}, final scaled to ${finalOutOf()}. Unmarked weeks count as zero in the total.</p></div>
       <div class="actions"><button class="btn" id="export-marks">⬇ Export marksheet (CSV)</button>${marksheetButtons(myMarksheetKey())}</div></div>
-      ${role() === 'admin' || myFaculty() ? `<section class="card" style="margin-bottom:14px"><div class="card-head"><h2>📋 Format K-6 (SLA)${role() === 'admin' ? ' — all teachers' : ''}</h2><div class="actions">${k6Buttons(myMarksheetKey())}</div></div>
-        <p class="small muted" style="margin:0">${k6Note(role() === 'admin' ? S.ds.groups : groupsOfFaculty(myFaculty()))}</p></section>` : ''}
+      ${role() === 'admin' ? k6Card() : ''}
       <div class="filters"><input type="search" id="mq" placeholder="Search name, roll no., group…" value="${esc(f.q || '')}" aria-label="Search">
         <select id="mfac" aria-label="Faculty" ${role() === 'admin' ? '' : 'hidden'}><option value="">Faculty: all</option>${S.idx.faculty.map((x) => `<option value="${esc(x.key)}" ${f.fac === x.key ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
         <select id="mgroup" aria-label="Group"><option value="">Group: all</option>${visibleGroups().map((g) => `<option value="${esc(g.id)}" ${f.group === g.id ? 'selected' : ''}>${esc(g.id)}</option>`).join('')}</select></div>
@@ -1353,31 +1350,120 @@
   }
   const myMarksheetKey = () => (role() === 'faculty' && me() ? me().login.toLowerCase() : null);
 
-  /** Format K-6 (MSBTE SLA sheet) buttons: one teacher's sheet, or every teacher's (admin). */
-  function k6Buttons(facKey) {
-    const pdf = facKey ? pdfFor((f) => f.kind === 'faculty-k6' && f.faculty === facKey) : pdfFor((f) => f.name === 'k6-all-teachers.pdf');
-    return `${reportButtons({ pdf, print: printHref('k6=1' + (facKey ? '&faculty=' + encodeURIComponent(facKey) : '')), label: 'K-6' })}<button class="btn" data-k6x="${esc(facKey || '')}" title="Excel file in the K-6 layout — one sheet per teacher">⬇ K-6 Excel</button>`;
+  // ------------------------------------------------------------- K-6 ---
+  /** Format K-6 (MSBTE SLA sheet): one sheet for the whole class, admin only. */
+  function k6Buttons() {
+    return `${reportButtons({ pdf: pdfFor((f) => f.kind === 'k6'), print: printHref('k6=1'), label: 'K-6' })}<button class="btn" data-k6x title="Excel file in the K-6 layout">⬇ K-6 Excel</button><button class="btn" data-upload-students>⬆ Upload student list</button>`;
   }
-  const studentsCsvUrl = () => `${S.ds.repoUrl}/edit/main/students.csv`;
-  function k6Note(groups) {
+  function k6Note() {
     const c = cfg();
-    const missing = groups.flatMap((g) => g.members).filter((m) => !m.enrolment || !m.seatNo).length;
-    const when = S.ds.semesterComplete ? '<strong>Final</strong> — the semester is complete.'
-      : `<strong>Provisional</strong> until week ${c.totalWeeks} closes (${fmtDate(dueDate(c.totalWeeks))}); then the nightly run produces the final K-6 together with the final marksheet.`;
-    const fix = missing ? ` <span class="chip warn">${plural(missing, 'student')} without enrolment / exam seat no.</span> ${role() === 'admin' ? `<a href="${esc(studentsCsvUrl())}" target="_blank" rel="noopener">Add them in students.csv ↗</a>` : 'The admin adds them in students.csv.'}` : '';
-    return `MSBTE Self Learning Assessment sheet: ✓ and the week for each of the ${milestones().length} activities (milestones) the group has reported, and the final marks out of ${finalOutOf()}. ${when}${fix}`;
+    const sh = window.K6 ? window.K6.sheet(S.ds) : { rows: [], final: false, status: '' };
+    const sl = S.ds.studentList;
+    const order = sh.final ? 'sorted by <strong>exam seat no.</strong>' : 'sorted by roll no. (by exam seat no. once final)';
+    const when = sh.final ? '<strong>Final.</strong>'
+      : `<strong>${esc(sh.status)}.</strong> It becomes final when week ${c.totalWeeks} has closed (${fmtDate(dueDate(c.totalWeeks))}) and every student has an enrolment and exam seat no.`;
+    const chip = (n, text, list) => (n ? ` <span class="chip warn" title="${esc(list.join(', '))}">${plural(n, 'student')} ${text}</span>` : '');
+    const list = sl ? `Student list: ${plural(sl.rows, 'student')} uploaded.${chip((sl.unmatched || []).length, 'not in any group', sl.unmatched || [])}${chip((sl.notListed || []).length, 'registered but not in the list', (sl.notListed || []).map((x) => `${x.roll || x.name} (${x.group})`))}${chip((sl.incomplete || []).length, 'without enrolment / seat no.', sl.incomplete || [])}`
+      : '<span class="chip warn">No student list uploaded yet</span> — enrolment and seat numbers are blank, and the registered group members are listed.';
+    return `${plural(sh.rows.length, 'student')} in one sheet, ${order}: ✓ and week for each SLA activity the student's group reported, and the final marks out of ${finalOutOf()}. ${when}<br>${list}`;
   }
-  function downloadK6(facKey) {
+  const k6Card = () => `<section class="card" style="margin-bottom:14px"><div class="card-head"><h2>📋 Format K-6 (SLA) — whole class</h2><div class="actions">${k6Buttons()}</div></div>
+    <p class="small muted" style="margin:0">${k6Note()}</p></section>`;
+  function downloadK6() {
     if (!window.K6) { toast('Could not build the K-6 file — reload the page and try again.'); return; }
-    const f = facKey ? S.idx.facultyByKey.get(facKey) : null;
-    const bytes = window.K6.xlsx(S.ds, facKey || null);
-    const base = (f ? f.name : 'all-teachers').replace(/[^A-Za-z0-9.]+/g, '-').replace(/^-+|-+$/g, '');
+    const sh = window.K6.sheet(S.ds);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = `K-6-${base}${S.ds.semesterComplete ? '' : '-provisional'}.xlsx`;
+    a.href = URL.createObjectURL(new Blob([window.K6.xlsx(S.ds)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = `K-6-${String(cfg().academicYear || '').replace(/[^0-9A-Za-z-]+/g, '')}${sh.final ? '' : '-provisional'}.xlsx`.replace('K-6--', 'K-6-');
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    toast(S.ds.semesterComplete ? 'K-6 Excel downloaded' : 'K-6 Excel downloaded — provisional until the semester is complete');
+    toast(sh.final ? 'Final K-6 downloaded' : 'K-6 downloaded — provisional');
+  }
+
+  /** Admin uploads the class list (Excel or CSV); it is saved in the tracker repository as students.csv. */
+  function openStudentsUpload() {
+    if (role() !== 'admin') { toast('Only the admin can upload the student list.'); return; }
+    const dlg = $('#students-dialog');
+    const file = $('#students-file');
+    const check = $('#students-check');
+    const go = $('#students-go');
+    let list = null;
+    file.value = '';
+    check.innerHTML = '';
+    go.disabled = true;
+    file.onchange = async () => {
+      list = null;
+      go.disabled = true;
+      const f = file.files[0];
+      if (!f) { check.innerHTML = ''; return; }
+      check.innerHTML = '<p class="muted small">Reading…</p>';
+      try {
+        const rows = /\.xlsx$/i.test(f.name) ? await window.K6.readXlsxRows(new Uint8Array(await f.arrayBuffer()))
+          : /\.xls$/i.test(f.name) ? (() => { throw new Error('Old .xls files cannot be read — in Excel use File → Save As → Excel Workbook (.xlsx) or CSV.'); })()
+          : window.K6.csvRows(await f.text());
+        list = window.K6.parseStudentRows(rows);
+        if (!list.length) throw new Error('No students found. The file needs a heading row with Roll no (and Name, Enrolment no, Exam seat no), then one student per row.');
+        check.innerHTML = studentsCheck(list);
+        go.disabled = false;
+      } catch (ex) { list = null; check.innerHTML = `<div class="callout warn">${esc(ex.message)}</div>`; }
+    };
+    $('#students-cancel').onclick = () => dlg.close();
+    $('#students-form').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!list) return;
+      go.disabled = true;
+      go.textContent = 'Saving…';
+      try {
+        if (me().demo) {
+          S.ds.studentList = window.K6.applyStudentList(S.ds.groups, list);
+          toast('Demo mode — the list is used on this page only, nothing is saved.');
+        } else {
+          await saveRepoFile('students.csv', window.K6.toCsv(list), `Update the K-6 student list (${plural(list.length, 'student')})`);
+          toast('Student list saved ✓ The K-6 updates in about 2 minutes.');
+          watchForUpdate();
+        }
+        dlg.close();
+        const y = window.scrollY;
+        route();
+        window.scrollTo(0, y);
+      } catch (ex) { toast(ex.message); } finally { go.disabled = false; go.textContent = 'Save list'; }
+    };
+    dlg.showModal();
+  }
+  function studentsCheck(list) {
+    const r = window.K6.matchStudents(S.ds.groups, list);
+    const both = list.filter((x) => x.enrolment && x.seat).length;
+    const warn = (n, text, items) => (n ? `<li>⚠ <strong>${plural(n, 'student')}</strong> ${text}: ${items.slice(0, 12).map(esc).join(', ')}${items.length > 12 ? ' …' : ''}</li>` : '');
+    const problems = [
+      warn(r.unmatched.length, 'in the list but not in any registered group (on the K-6 with no activities and 0 marks)', r.unmatched),
+      warn(r.notListed.length, 'registered in a group but not in the list (left out of the K-6)', r.notListed.map((x) => `${x.roll || x.name} (${x.group})`)),
+      warn(r.incomplete.length, 'without enrolment or exam seat no.', r.incomplete),
+      r.duplicates.length ? `<li>⚠ Roll no. listed twice: ${r.duplicates.map(esc).join(', ')}</li>` : '',
+    ].join('');
+    return `<div class="callout ${problems ? 'warn' : ''}"><strong>${plural(list.length, 'student')}</strong> read · ${r.matched} matched to registered students · ${both} with enrolment and seat no.</div>
+      ${problems ? `<ul class="small" style="margin:4px 0 0;padding-left:18px">${problems}</ul>` : '<p class="small" style="margin:4px 0 0">✓ Every student matched and has both numbers.</p>'}
+      <div class="table-wrap" style="max-height:240px;overflow:auto;margin-top:6px"><table class="data"><thead><tr><th>Roll no</th><th>Name</th><th>Enrolment no</th><th>Exam seat no</th><th>Group</th></tr></thead><tbody>
+      ${r.entries.map((e) => `<tr><td>${esc(e.roll)}</td><td>${esc(e.name)}</td><td>${esc(e.enrolment) || '<span class="chip warn">missing</span>'}</td><td>${esc(e.seat) || '<span class="chip warn">missing</span>'}</td><td>${e.group ? `<span class="gid">${esc(e.group)}</span>` : '<span class="chip warn">none</span>'}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+  /** Creates or replaces a file in the tracker repository with the admin's sign-in key. */
+  async function saveRepoFile(path, text, message) {
+    const u = me();
+    if (!u) throw new Error('Please sign in first.');
+    const url = `https://api.github.com/repos/${S.ds.repo}/contents/${path}`;
+    const headers = { Authorization: `Bearer ${u.token}`, Accept: 'application/vnd.github+json' };
+    const expired = () => { auth.clear(); S.user = null; renderUserBox(); return new Error('Your sign-in key has expired or was deleted. Please sign in again.'); };
+    const cur = await fetch(`${url}?ref=main&t=${Date.now()}`, { headers, cache: 'no-store' });
+    if (cur.status === 401) throw expired();
+    const sha = cur.ok ? (await cur.json()).sha : undefined;
+    let bin = '';
+    for (const b of new TextEncoder().encode(text)) bin += String.fromCharCode(b);
+    const res = await fetch(url, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ message, content: btoa(bin), sha, branch: 'main' }) });
+    if (res.status === 401) throw expired();
+    if (res.status === 403 || res.status === 404) throw new Error('GitHub refused to save the file. The admin sign-in key needs the public_repo permission and write access to the tracker repository.');
+    if (res.status === 409 || res.status === 422) throw new Error('The file was changed on GitHub at the same time — please upload again.');
+    if (!res.ok) throw new Error(`GitHub returned an error (${res.status}).`);
+    return res.json();
   }
 
   function viewReports() {
@@ -1392,20 +1478,19 @@
           ${role() === 'admin' ? `<a href="${esc(pr.releaseUrl)}" target="_blank" rel="noopener">All files on GitHub ↗</a>` : ''}</div>`;
     const pdfLink = (f) => (f && safeUrl(f.url) ? `<a href="${esc(f.url)}">📄 PDF</a> <span class="muted small">${Math.round(f.size / 1024)} KB</span>` : '<span class="muted">—</span>');
     const facSheet = (f) => [`Marksheet — ${esc(f.name)}`, pdfFor((x) => x.kind === 'faculty-marksheet' && x.faculty === f.key), printHref('marksheet=1&faculty=' + encodeURIComponent(f.key))];
-    const facK6 = (f) => [`Format K-6 — ${esc(f.name)}`, pdfFor((x) => x.kind === 'faculty-k6' && x.faculty === f.key), printHref('k6=1&faculty=' + encodeURIComponent(f.key)), f.key];
     const combined = role() === 'admin' ? [
       ['All groups — complete progress reports', pdfFor((f) => f.name === 'all-groups-progress-reports.pdf'), printHref('all=groups')],
       ['Consolidated marksheet (all students)', pdfFor((f) => f.name === 'consolidated-marksheet.pdf'), printHref('marksheet=1')],
-      ['Format K-6 — all teachers (one page each)', pdfFor((f) => f.name === 'k6-all-teachers.pdf'), printHref('k6=1'), ''],
+      ['Format K-6 (SLA) — whole class', pdfFor((f) => f.kind === 'k6'), printHref('k6=1'), true],
       ['All students — individual progress reports', null, printHref('all=students')],
-      ...S.idx.faculty.filter((f) => groupsOfFaculty(f).length).flatMap((f) => [facSheet(f), facK6(f)]),
-    ] : role() === 'faculty' && myFaculty() ? [facSheet(myFaculty()), facK6(myFaculty())] : [];
+      ...S.idx.faculty.filter((f) => groupsOfFaculty(f).length).map(facSheet),
+    ] : role() === 'faculty' && myFaculty() ? [facSheet(myFaculty())] : [];
     return `<div class="page-head"><div><div class="eyebrow">End of semester</div><h1>Progress reports</h1>
       <p>Complete progress reports of every group and student in the department format — weekly activities, milestones, Git commit IDs, faculty remarks, marks and signature blocks.</p></div>
       ${me() && isCoordinator() && !DEMO ? `<div class="actions"><a class="btn" href="${esc(S.ds.repoUrl)}/actions/workflows/sync-and-deploy.yml" target="_blank" rel="noopener" title="Open the workflow and click 'Run workflow'">⟳ Regenerate PDFs now ↗</a></div>` : ''}</div>
       ${status}
-      <section class="card section" ${combined.length ? '' : 'hidden'}><div class="card-head"><h2>${role() === 'admin' ? 'Combined reports' : 'My marksheet & K-6'}</h2></div><div class="table-wrap"><table class="data"><tbody>
-        ${combined.map(([t, f, p, k6]) => `<tr><td><strong>${t}</strong></td><td>${pdfLink(f)}</td><td><a href="${p}" target="_blank" rel="noopener">🖨 Print view</a></td><td>${k6 !== undefined ? `<a href="#" data-k6x="${esc(k6)}">⬇ Excel</a>` : ''}</td></tr>`).join('')}
+      <section class="card section" ${combined.length ? '' : 'hidden'}><div class="card-head"><h2>${role() === 'admin' ? 'Combined reports' : 'My marksheet'}</h2></div><div class="table-wrap"><table class="data"><tbody>
+        ${combined.map(([t, f, p, k6]) => `<tr><td><strong>${t}</strong></td><td>${pdfLink(f)}</td><td><a href="${p}" target="_blank" rel="noopener">🖨 Print view</a></td><td>${k6 ? '<a href="#" data-k6x>⬇ Excel</a>' : ''}</td></tr>`).join('')}
       </tbody></table></div></section>
       <section class="card"><div class="card-head"><h2>Group reports</h2><span class="muted small">Each includes the weekly group report, every member's individual progress, the marks table and milestones.</span></div>
         <div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Project</th><th>Faculty</th><th>PDF</th><th>Print</th></tr></thead><tbody>
@@ -1658,7 +1743,7 @@
         <div><span>Faculty</span>${S.idx.faculty.length}${placeholders.length ? ` <span class="chip warn">${placeholders.length} without GitHub username</span>` : ''}</div>
         <div><span>Groups</span>${S.ds.groups.length} registered${unassigned.length ? ` <span class="chip bad">${unassigned.length} not assigned</span>` : ''}</div>
         <div><span>Admins</span>${S.idx.coordinators.map(esc).join(', ') || '—'}</div>
-        <div><span>K-6 numbers</span>${(() => { const all = S.ds.groups.flatMap((g) => g.members); const un = S.ds.studentList ? S.ds.studentList.unmatched : []; return `${all.filter((m) => m.enrolment && m.seatNo).length} of ${all.length} students have enrolment & seat no.${un.length ? ` <span class="chip warn" title="${esc(un.join(', '))}">${plural(un.length, 'row')} in students.csv not matched</span>` : ''}`; })()}</div>
+        <div><span>K-6 student list</span>${S.ds.studentList ? `${plural(S.ds.studentList.rows, 'student')} · ${S.ds.studentList.rows - (S.ds.studentList.incomplete || []).length} with enrolment & seat no.` : 'not uploaded yet'}</div>
       </div>
       <div class="admin-links" style="margin-top:14px">
         <a class="btn sm" href="${esc(repo)}/edit/main/config.json" target="_blank" rel="noopener">✎ Edit faculty, groups & semester (config.json) ↗</a>
@@ -1667,8 +1752,9 @@
         <a class="btn sm" href="#/faculty">Faculty dashboards</a><a class="btn sm" href="#/reports">PDF reports</a>
         <a class="btn sm" href="${esc(repo)}#starting-a-new-batch-next-academic-year" target="_blank" rel="noopener">📘 New batch checklist ↗</a>
         <a class="btn sm" href="#/guide">📗 Student guide (share with students)</a>
-        <a class="btn sm" href="${esc(repo)}/edit/main/students.csv" target="_blank" rel="noopener">✎ Enrolment & seat numbers for K-6 (students.csv) ↗</a>
-      </div></section>`;
+        <button class="btn sm" data-upload-students>⬆ Upload student list for K-6</button>
+      </div></section>
+      ${k6Card()}`;
   }
 
   function notFound(msg = 'Page not found.') {
@@ -1925,7 +2011,9 @@
     const rm = e.target.closest('[data-remove]');
     if (rm) { e.preventDefault(); e.stopPropagation(); openRemove(rm.dataset.remove); return; }
     const kx = e.target.closest('[data-k6x]');
-    if (kx) { e.preventDefault(); e.stopPropagation(); downloadK6(kx.dataset.k6x); return; }
+    if (kx) { e.preventDefault(); e.stopPropagation(); if (role() === 'admin') downloadK6(); return; }
+    const up = e.target.closest('[data-upload-students]');
+    if (up) { e.preventDefault(); e.stopPropagation(); openStudentsUpload(); return; }
     const mk = e.target.closest('[data-marks]');
     if (mk) { e.preventDefault(); e.stopPropagation(); openMarks(mk.dataset.marks, mk.dataset.week); }
   }, true);

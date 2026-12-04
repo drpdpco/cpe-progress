@@ -521,74 +521,11 @@ function groupComments(comments) {
   return map;
 }
 
-/** One CSV/TSV line → cells (quotes, "" escapes; tab- or semicolon-separated when there is no comma). */
-function splitCsvLine(line) {
-  const sep = !line.includes(',') && line.includes('\t') ? '\t' : !line.includes(',') && line.includes(';') ? ';' : ',';
-  const out = [];
-  let cur = '';
-  let q = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (q) {
-      if (ch !== '"') cur += ch;
-      else if (line[i + 1] === '"') { cur += '"'; i++; } else q = false;
-    } else if (ch === '"') q = true;
-    else if (ch === sep) { out.push(cur.trim()); cur = ''; } else cur += ch;
-  }
-  out.push(cur.trim());
-  return out;
-}
-
-/**
- * students.csv (for Format K-6) → [{ roll, name, enrolment, seat }]. Columns are found by their
- * header (roll / name / enrol / seat); without a header the order is roll, name, enrolment, seat.
- * Blank lines and lines starting with # are ignored.
- */
-function parseStudentList(text) {
-  const rows = String(text || '').replace(/^﻿/, '').split(/\r?\n/)
-    .filter((l) => l.trim() && !l.trim().startsWith('#')).map(splitCsvLine).filter((r) => r.some(Boolean));
-  if (!rows.length) return [];
-  let col = { roll: 0, name: 1, enrolment: 2, seat: 3 };
-  const h = rows[0].map((c) => c.toLowerCase());
-  if (h.some((c) => /\broll|enrol|seat|name/.test(c))) {
-    const at = (re) => h.findIndex((c) => re.test(c));
-    col = { roll: at(/\broll/), name: at(/name/), enrolment: at(/enrol/), seat: at(/seat/) };
-    rows.shift();
-  }
-  const get = (r, i) => (i > -1 && r[i] !== undefined ? String(r[i]).trim() : '');
-  return rows.map((r) => ({ roll: get(r, col.roll), name: get(r, col.name), enrolment: get(r, col.enrolment), seat: get(r, col.seat) }))
-    .filter((x) => x.roll || x.name);
-}
-
-const normRoll = (v) => { const x = String(v || '').trim().toLowerCase().replace(/\s+/g, ''); return /^\d+$/.test(x) ? String(Number(x)) : x; };
-const normName = (v) => String(v || '').toLowerCase().replace(/[.\s]+/g, ' ').trim();
-
-/** Copies enrolment / exam seat numbers from the student list onto group members (by roll no., else by exact name). */
-function applyStudentList(groups, list) {
-  if (!list || !list.length) return null;
-  const byRoll = new Map();
-  const byName = new Map();
-  list.forEach((x, i) => {
-    if (x.roll && !byRoll.has(normRoll(x.roll))) byRoll.set(normRoll(x.roll), i);
-    if (x.name) { const k = normName(x.name); byName.set(k, byName.has(k) ? -1 : i); }
-  });
-  const used = new Set();
-  let students = 0;
-  let matched = 0;
-  for (const g of groups) {
-    for (const m of g.members) {
-      students++;
-      let i = m.roll && byRoll.has(normRoll(m.roll)) ? byRoll.get(normRoll(m.roll)) : -1;
-      if (i < 0 && m.name && byName.get(normName(m.name)) > -1) i = byName.get(normName(m.name));
-      if (i < 0) continue;
-      if (list[i].enrolment) m.enrolment = list[i].enrolment;
-      if (list[i].seat) m.seatNo = list[i].seat;
-      used.add(i);
-      matched++;
-    }
-  }
-  return { rows: list.length, students, matched, unmatched: list.filter((_, i) => !used.has(i)).map((x) => x.roll || x.name).slice(0, 50) };
-}
+// Student list for Format K-6 (students.csv): parsing and matching are shared with the dashboard.
+const K6 = require('../../web/k6.js');
+const { splitCsvLine, parseStudentList } = K6;
+/** Copies enrolment / exam seat numbers onto the matched members; returns the list summary for data.json. */
+const applyStudentList = (groups, list) => K6.applyStudentList(groups, list);
 
 function buildDataset({ issues, comments = [], config, repo, now = new Date(), botLogin = DEFAULT_BOT, sample = false, students = null }) {
   const byIssue = groupComments(comments);
