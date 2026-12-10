@@ -1218,18 +1218,19 @@
         <div class="kpi"><div class="label">Marking problems</div><div class="value">${problems.length}</div><div class="sub">${problems.length ? 'see below' : 'none'}</div></div>
       </section>
       ${pending.length ? `<section class="card" style="border-top:4px solid var(--primary)"><div class="card-head"><h2>📥 Awaiting your review</h2><span class="muted small">${pending.length} · oldest first</span></div>
-        <div class="table-wrap"><table class="data"><tbody>${pending.slice(0, 40).map((r) => `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td class="nowrap">Week ${esc(r.week)}</td>
-          <td><strong>${r.type === 'weekly' ? '👥 Group report' : `👤 ${esc(r.studentName || r.author)}`}</strong><div class="small muted">${esc(subPreview(r, 110))}</div></td><td class="nowrap">${rel(r.createdAt)}</td><td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
-          <td class="nowrap">${reviewButton(r)} ${removeButton(r)}</td></tr>`).join('')}</tbody></table></div>${pending.length > 40 ? `<p class="small muted"><a href="#/review">See all in the review queue</a></p>` : ''}
+        <p class="muted small" style="margin-top:-6px">Your to-do list, both kinds together: <span class="chip blue">👥 Group submission</span> the group's weekly report, one per group, sent by one member · <span class="chip">👤 Individual submission</span> one student's own weekly task.</p>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Week</th><th>Type</th><th>Who · what they wrote</th><th>Received</th><th>Checks</th><th></th></tr></thead><tbody>${pending.slice(0, 10).map((r) => { const g = S.idx.groups.get(r.groupId); return `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td class="nowrap">Week ${esc(r.week)}</td><td class="nowrap">${kindChip(r)}</td>
+          <td><strong>${r.type === 'weekly' ? `Whole group, sent by ${esc(g ? memberName(g, r.author) : r.author)}` : esc(r.studentName || r.author)}</strong><div class="small muted">${esc(subPreview(r, 110))}</div></td><td class="nowrap">${rel(r.createdAt)}</td><td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
+          <td class="nowrap">${reviewButton(r)} ${removeButton(r)}</td></tr>`; }).join('')}</tbody></table></div>${pending.length > 10 ? `<p class="small" style="margin:8px 0 0">Showing the 10 oldest. <a href="#/review">See all ${pending.length} on the Review page →</a></p>` : ''}
         <p class="small muted" style="margin:8px 0 0">Click a row to read the submission in full and check its commits.</p></section>` : ''}
       ${problems.length ? `<section class="card"><div class="card-head"><h2>Marking problems</h2><span class="muted small">These marks were not recorded — fix the comment on GitHub (edit it) and they will be picked up.</span></div>${markIssuesList(problems)}</section>` : ''}
       <section class="card"><div class="card-head"><h2>Submissions · week <span id="fac-wk">${wk}</span></h2>
         <div class="week-pick"><label for="fac-week" class="small muted"><strong>Week</strong></label><select id="fac-week">${weekOpts}</select></div></div>
-        <p class="muted small" style="margin-top:-6px">What each of your groups handed in for the week: the group report and every student's individual task. Click a submission to read it in full, see its commits and review it.</p>
+        <p class="muted small" style="margin-top:-6px">Everything each of your groups handed in for the chosen week, reviewed or not: first the group's <strong>👥 Group submission</strong>, then each student's <strong>👤 Individual submission</strong>. Click one to read it in full, see its commits and review it.</p>
         <div id="fac-subs">${facultyWeekHtml(s.groups, wk)}</div></section>
-      ${s.groups.map((g) => `<section class="card"><div class="card-head"><h2><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span></a> ${esc(g.title)} · marks</h2>
+      ${s.groups.map((g) => `<section class="card"><div class="card-head"><h2>📝 Marks · <a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span></a> ${esc(g.title)}</h2>
           <div class="actions">${canAssessGroup(g) ? `<button class="btn primary sm" data-marks="${esc(g.id)}" data-week="${suggestWeek(g)}">✎ Enter marks · week ${suggestWeek(g)}</button>` : ''}</div></div>
-          <p class="muted small" style="margin-top:-6px">Click a week number to enter or change that week's marks. Out of ${maxWeek()} per week; total out of ${maxTotal()}, final scaled to ${finalOutOf()}.</p>
+          <p class="muted small" style="margin-top:-6px"><strong>Not a submission.</strong> This is where you give each student their marks for a week, out of ${maxWeek()}, after reading the group submission and their individual submission above. Click a week number to enter or change that week's marks. Total out of ${maxTotal()}, final scaled to ${finalOutOf()}.</p>
           ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: canAssessGroup(g) ? g : null })}</section>`).join('') || `<div class="card empty"><h3>No assigned groups have registered yet</h3><p>Assigned group numbers: ${f.groups.map(esc).join(', ') || 'none'}</p></div>`}
       ${!f.placeholder ? `<section class="card"><div class="card-head"><h2>🔔 Email notifications</h2>
         <div class="actions"><a class="btn sm" href="https://github.com/settings/notifications" target="_blank" rel="noopener">Check my GitHub email settings ↗</a>
@@ -1237,6 +1238,8 @@
         <p class="small" style="margin:0 0 6px">You are <strong>@mentioned</strong> automatically on every new submission from your groups, so GitHub emails <strong>${esc(f.github)}</strong> at the address on that GitHub account — no setup needed. Students are emailed when you review their work.</p>
         <p class="small muted" style="margin:0">Not getting emails? In GitHub <em>Settings → Notifications</em>, make sure <em>Email</em> is ticked for “Participating, @mentions and custom”.</p></section>` : ''}`;
   }
+
+  const kindChip = (r) => (r.type === 'weekly' ? '<span class="chip blue">👥 Group submission</span>' : '<span class="chip">👤 Individual submission</span>');
 
   /** One line of what was written in a submission (activities or tasks completed), for lists. */
   function subPreview(r, n = 160) {
@@ -1257,8 +1260,10 @@
       const gr = groupWeekly(g.id).get(w);
       return `<div class="fac-week-group"><h3><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> ${esc(g.title)}</a></h3>
         <div class="table-wrap"><table class="data"><thead><tr><th>Who</th><th>What they submitted</th><th>Submitted</th><th>Checks · review</th><th></th></tr></thead><tbody>
-        ${row(`<strong>👥 Group report</strong>${gr ? `<div class="small muted">by ${esc(memberName(g, gr.author))}</div>` : ''}`, gr)}
-        ${g.members.map((m) => row(`👤 ${esc(m.name)}<div class="small muted">${esc(m.roll || m.github || '')}</div>`, studentWeekly(m.github).get(w))).join('')}
+        <tr class="subhead"><td colspan="5"><span class="chip blue">👥 Group submission</span> the group's weekly report: one per group, sent by one member for everyone</td></tr>
+        ${row(`<strong>Whole group</strong>${gr ? `<div class="small muted">sent by ${esc(memberName(g, gr.author))}</div>` : ''}`, gr)}
+        <tr class="subhead"><td colspan="5"><span class="chip">👤 Individual submissions</span> each student's own weekly task: one per student</td></tr>
+        ${g.members.map((m) => row(`${esc(m.name)}<div class="small muted">${esc(m.roll || m.github || '')}</div>`, studentWeekly(m.github).get(w))).join('')}
         </tbody></table></div></div>`;
     }).join('');
   }

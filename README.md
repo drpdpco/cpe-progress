@@ -90,9 +90,11 @@ groups **every week** (out of `marksPerWeek`, default 10). Over 15 weeks that gi
 which the dashboard also scales to `finalMarksOutOf` (default 50).
 
 **Your faculty dashboard** (*My dashboard* after signing in, bookmark it) shows, from the top:
-**📥 Awaiting your review** (every submission from your groups you haven't reviewed yet, with a line of what
-the student wrote), any marking problems, **Submissions · week N** (pick a week: for each group, the group report
-and every student's individual task, or *Not submitted*), and a marksheet for each group. Click a submission to
+**📥 Awaiting your review** (the 10 oldest submissions from your groups you haven't reviewed yet, each tagged
+*👥 Group submission* — the group's weekly report, one per group, sent by one member — or *👤 Individual submission* —
+one student's own weekly task, with a line of what was written), any marking problems, **Submissions · week N**
+(pick a week: for each group, its group submission and then every student's individual submission, or
+*Not submitted*), and **📝 Marks** for each group — not a submission, but where you give each student's weekly marks. Click a submission to
 read it in full with its verified commits, then **✎ Review**. The **Review** page lists the same submissions with filters. Click **✎ Enter marks**, type each
 student's marks, and the dashboard copies a ready-made comment and opens the right GitHub issue — just paste
 and click *Comment*. The bot reacts 👍 when the marks are recorded (😕 if something needs fixing).

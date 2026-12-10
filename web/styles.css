@@ -396,6 +396,7 @@ table.sheet td.pending { color: var(--primary); font-style: italic; }
 .week-pick select { font: inherit; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); color: var(--text); }
 .fac-week-group + .fac-week-group { margin-top: 18px; }
 .fac-week-group h3 { font-size: 1rem; margin: 0 0 6px; }
+table.data tr.subhead td { background: var(--surface-2); color: var(--text-2); font-size: .82rem; padding-top: 7px; padding-bottom: 7px; }
 .me-weekbar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .status-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--surface-2); display: grid; gap: 8px; }
 .admin-links { display: flex; flex-wrap: wrap; gap: 8px; }
