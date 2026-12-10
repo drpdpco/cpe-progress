@@ -1,6 +1,6 @@
 /* Format K-6 — MSBTE "Self Learning Assessment (SLA)" sheet for the whole class (admin only).
- * One row per student: roll no., enrolment no., exam seat no., name, "✓ Wk N" under each SLA activity
- * (the milestones in config.json, as reported by the student's group) and the final marks.
+ * One row per student: roll no., enrolment no., exam seat no., name, the marks under each SLA activity
+ * (the milestones / assessment factors in config.json, each out of its maxMarks) and the total.
  *
  * The student list (students.csv, uploaded by the admin) decides who is on the sheet and supplies the
  * names, enrolment and exam seat numbers; without it the registered group members are used.
@@ -41,30 +41,36 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtNum = (n) => (Number.isInteger(n) ? String(n) : Number(n).toFixed(1).replace(/\.0$/, ''));
   const memberKey = (m) => String(m.github || m.roll || m.name || '').toLowerCase();
-  const tick = (w) => (w ? `✓ Wk ${w}` : '');
+  const cellText = (v) => (v === null || v === undefined ? '' : fmtNum(v));
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const actLabel = (m) => (m.max ? `${m.name} (${pad2(m.max)})` : m.name);
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-  function milestones(cfg) {
-    return (cfg.milestones || []).map((m) => (typeof m === 'string' ? { name: m } : { name: m.name, from: m.from || m.to || m.week, to: m.to || m.week }));
+  /** The SLA activities: data.json carries them (ds.milestones); otherwise read config.milestones. */
+  function milestones(ds) {
+    if (Array.isArray(ds.milestones) && ds.milestones.length) return ds.milestones;
+    return ((ds.config && ds.config.milestones) || []).map((m, i) => (typeof m === 'string'
+      ? { n: i + 1, name: m, max: 0 }
+      : { n: i + 1, name: m.name, max: Number(m.maxMarks) || 0 }));
   }
 
-  /** Marks totals and the week each group first reported each milestone. */
+  /** Each student's mark per milestone and their total (scaled only if finalMarksOutOf differs from the sum of maxima). */
   function index(ds) {
-    const cfg = ds.config;
-    const maxTotal = (Number(cfg.marksPerWeek) || 10) * cfg.totalWeeks;
-    const outOf = Number(cfg.finalMarksOutOf) || maxTotal;
-    const sums = new Map();
-    for (const m of ds.marks || []) sums.set(m.student, (sums.get(m.student) || 0) + m.value);
-    const names = new Set(milestones(cfg).map((m) => m.name));
-    const done = new Map();
-    for (const r of ds.reports || []) {
-      if (r.type !== 'weekly' || r.duplicate || !names.has(r.milestone)) continue;
-      if (!done.has(r.groupId)) done.set(r.groupId, new Map());
-      const d = done.get(r.groupId);
-      if (!d.has(r.milestone) || r.week < d.get(r.milestone)) d.set(r.milestone, r.week);
+    const maxTotal = milestones(ds).reduce((s, m) => s + (m.max || 0), 0);
+    const outOf = Number(ds.config.finalMarksOutOf) || maxTotal;
+    const byStudent = new Map();
+    for (const m of ds.marks || []) {
+      if (m.milestone === undefined) continue;
+      if (!byStudent.has(m.student)) byStudent.set(m.student, new Map());
+      byStudent.get(m.student).set(m.milestone, m.value);
     }
-    const final = (key) => Math.round(((sums.get(key) || 0) / maxTotal) * outOf * 10) / 10;
-    return { outOf, final, done };
+    const marks = (key) => byStudent.get(key) || new Map();
+    const total = (key) => {
+      let sum = 0;
+      for (const v of marks(key).values()) sum += v;
+      return Math.round((maxTotal && outOf !== maxTotal ? (sum / maxTotal) * outOf : sum) * 10) / 10;
+    };
+    return { outOf, marks, total };
   }
 
   const cmp = (a, b) => (!a - !b) || a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
@@ -74,15 +80,15 @@
   // ------------------------------------------------------------ the sheet --
   function sheet(ds) {
     const ix = index(ds);
-    const ms = milestones(ds.config);
+    const ms = milestones(ds);
     const info = new Map();
     for (const g of ds.groups || []) for (const m of g.members || []) info.set(memberKey(m), { m, g });
     const row = (roll, enrolment, seat, name, key) => {
       const hit = key ? info.get(key) : null;
-      const done = (hit && ix.done.get(hit.g.id)) || new Map();
+      const got = hit ? ix.marks(key) : new Map();
       return {
         roll: String(roll || ''), enrolment: String(enrolment || ''), seat: String(seat || ''), name: String(name || (hit ? hit.m.name : '') || ''),
-        group: hit ? hit.g.id : null, registered: !!hit, activities: ms.map((x) => done.get(x.name) || null), marks: hit ? ix.final(key) : 0,
+        group: hit ? hit.g.id : null, registered: !!hit, activities: ms.map((x) => (got.has(x.n) ? got.get(x.n) : null)), marks: hit ? ix.total(key) : 0,
       };
     };
     const entries = ds.studentList && Array.isArray(ds.studentList.entries) && ds.studentList.entries.length ? ds.studentList.entries : null;
@@ -109,7 +115,7 @@
   function html(ds, { demo = false } = {}) {
     const cfg = ds.config;
     const k = settings(cfg);
-    const ms = milestones(cfg);
+    const ms = milestones(ds);
     const outOf = index(ds).outOf;
     const sh = sheet(ds);
     // Column shares follow the template's widths; a wider roll no. column borrows from the name column.
@@ -127,9 +133,9 @@
       <table class="k6t"><colgroup><col style="width:${rollPct}%"><col style="width:9%"><col style="width:6.5%"><col style="width:${19.5 - rollPct}%">${ms.map(() => `<col style="width:${(51.5 / Math.max(ms.length, 1)).toFixed(2)}%">`).join('')}<col style="width:7%"><col style="width:6.5%"></colgroup>
         <thead><tr><th rowspan="2">Roll no</th><th rowspan="2">Enrolment No</th><th rowspan="2">Exam Seat No</th><th rowspan="2">Name of the student</th>
           <th colspan="${ms.length}">SLA Activities</th><th rowspan="2">SLA Marks according to LE scheme<br>(${esc(outOf)})</th><th rowspan="2">Student Signature</th></tr>
-          <tr>${ms.map((m) => `<th class="act">${esc(m.name)}</th>`).join('')}</tr></thead>
+          <tr>${ms.map((m) => `<th class="act">${esc(actLabel(m))}</th>`).join('')}</tr></thead>
         <tbody>${sh.rows.map((r) => `<tr><td>${esc(r.roll)}</td><td>${esc(r.enrolment)}</td><td>${esc(r.seat)}</td><td class="l">${esc(r.name)}</td>
-          ${r.activities.map((w) => `<td>${esc(tick(w))}</td>`).join('')}<td><strong>${esc(fmtNum(r.marks))}</strong></td><td></td></tr>`).join('')
+          ${r.activities.map((v) => `<td>${esc(cellText(v))}</td>`).join('')}<td><strong>${esc(fmtNum(r.marks))}</strong></td><td></td></tr>`).join('')
           || `<tr><td colspan="${ms.length + 6}" class="l">No students yet.</td></tr>`}</tbody></table>
       <div class="k6-sign">${k.signatures.map((s) => `<div>${esc(s)}</div>`).join('')}</div>
       ${sh.status ? `<div class="gen">${esc(sh.status)}. Generated on ${esc(new Date(ds.generatedAt).toLocaleString('en-IN'))} from ${esc(ds.repo)}${demo ? ' · SAMPLE DATA' : ''}. The K-6 is final once week ${esc(cfg.totalWeeks)} has closed and every student has an enrolment and exam seat no.; it is then sorted by exam seat no.</div>` : ''}
@@ -189,7 +195,7 @@
   function worksheet(ds, sh) {
     const cfg = ds.config;
     const k = settings(cfg);
-    const ms = milestones(cfg);
+    const ms = milestones(ds);
     const n = ms.length;
     const last = 4 + n + 1; // column index of "Student Signature"
     const rows = new Map(); // row number → { ht, cells: Map(col → xml) }
@@ -217,13 +223,13 @@
     const fixed = [[0, 'Roll no'], [1, 'Enrolment No'], [2, 'Exam Seat No'], [3, 'Name of the student'], [4 + n, `SLA Marks according to LE scheme\n(${index(ds).outOf})`], [last, 'Student Signature']];
     for (const [c, label] of fixed) { put(8, c, label, X.head, 20.25); put(9, c, null, X.head, 57); merges.push(`${colName(c)}8:${colName(c)}9`); }
     span(8, 4, 3 + n, 'SLA Activities', X.head);
-    ms.forEach((m, i) => put(9, 4 + i, m.name, X.act));
+    ms.forEach((m, i) => put(9, 4 + i, actLabel(m), X.act));
 
     let r = 10;
     for (const s of sh.rows) {
       put(r, 0, /^(0|[1-9]\d{0,8})$/.test(s.roll) ? Number(s.roll) : s.roll, X.cell, 26.25);
       put(r, 1, s.enrolment, X.cell); put(r, 2, s.seat, X.cell); put(r, 3, s.name, X.name);
-      s.activities.forEach((w, i) => put(r, 4 + i, tick(w), X.cell));
+      s.activities.forEach((v, i) => put(r, 4 + i, v === null ? null : v, X.cell));
       put(r, 4 + n, s.marks, X.cell); put(r, last, null, X.sign);
       r++;
     }
@@ -493,7 +499,7 @@
   }
 
   return {
-    sheet, html, xlsx, settings, tick, crc32,
+    sheet, html, xlsx, settings, milestones, crc32,
     splitCsvLine, csvRows, parseStudentRows, parseStudentList, matchStudents, applyStudentList, toCsv, readXlsxRows,
   };
 }));

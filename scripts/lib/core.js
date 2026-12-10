@@ -244,21 +244,52 @@ function semesterComplete(config, now = new Date()) {
   return now.getTime() > Date.parse(`${weekDueDate(config, config.totalWeeks)}T23:59:59${config.timezone || 'Z'}`);
 }
 
+/** Semester week (1…totalWeeks) that contains an ISO date. */
+function weekOfDate(config, date) {
+  const s = Date.parse(`${config.semesterStart}T00:00:00Z`);
+  const d = Date.parse(`${date}T00:00:00Z`);
+  if (Number.isNaN(s) || Number.isNaN(d)) return null;
+  return Math.min(config.totalWeeks || Infinity, Math.max(1, Math.floor((d - s) / (7 * DAY)) + 1));
+}
+
 /**
- * Milestones may be plain names, { name, week } or { name, from, to } (planned week range).
- * `week` is always the last planned week (used for "overdue").
+ * The SLA milestones (assessment factors). Each is { name, short, maxMarks, startDate, endDate } in config.json;
+ * plain names, { name, week } and { name, from, to } (planned weeks) still work.
+ * Returns { n, name, short, max, start, end, from, to, week }: n is the 1-based milestone number used by
+ * "/marks milestone N", from/to the semester weeks the dates fall in, week the last one (used for "overdue").
  */
 function milestoneList(config) {
-  return (config.milestones || []).map((m) => {
-    if (typeof m === 'string') return { name: m, from: null, to: null, week: null };
-    const to = m.to || m.week || null;
-    return { name: m.name, from: m.from || to, to, week: to };
+  return (config.milestones || []).map((m, i) => {
+    if (typeof m === 'string') return { n: i + 1, name: m, short: m, max: 0, start: null, end: null, from: null, to: null, week: null };
+    const start = m.startDate || null;
+    const end = m.endDate || null;
+    const to = (end && weekOfDate(config, end)) || m.to || m.week || null;
+    const from = (start && weekOfDate(config, start)) || m.from || to;
+    return { n: i + 1, name: m.name, short: m.short || m.name, max: Number(m.maxMarks) || 0, start, end, from, to, week: to };
   });
 }
 
-/** "Testing & bug fixing (weeks 11–13)" → "Testing & bug fixing" (form options carry the planned weeks). */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayMonth = (iso) => { const [, mo, d] = String(iso).split('-').map(Number); return `${d} ${MONTHS[mo - 1]}`; };
+
+/**
+ * Option text in the weekly report's "Milestone achieved" list: "Quality Report Writing (8 Mar – 25 Mar)".
+ * Must match .github/ISSUE_TEMPLATE/2-weekly-report.yml and milestoneOption in web/app.js.
+ */
+function milestoneOption(ms) {
+  if (ms.start && ms.end) return `${ms.name} (${dayMonth(ms.start)} – ${dayMonth(ms.end)})`;
+  return `${ms.name}${ms.from ? ` (weeks ${ms.from}–${ms.to})` : ''}`;
+}
+
+/** Sum of the milestones' maximum marks (the SLA total). */
+const milestoneMaxTotal = (config) => milestoneList(config).reduce((s, m) => s + m.max, 0);
+
+/**
+ * Form options carry the planned dates or weeks:
+ * "Quality Report Writing (8 Mar – 25 Mar)" / "Testing & bug fixing (weeks 11–13)" → the milestone name.
+ */
 function normalizeMilestone(v) {
-  return String(v || '').replace(/\s*\(weeks?\s*\d+\s*[–-]?\s*\d*\)\s*$/i, '').trim();
+  return String(v || '').replace(/\s*\((?:weeks?\s*\d|\d{1,2}\s+[A-Za-z]{3})[^()]*\)\s*$/i, '').trim();
 }
 
 function isLate(createdAt, dueDate, tz) {
@@ -336,8 +367,9 @@ function findMember(group, who) {
 }
 
 /**
- * `/marks week 5` followed by one line per student (`ROLL: 8`, `github-user 7/10`),
- * or `/marks 8` on an individual report. Returns null when the comment has no /marks command.
+ * `/marks milestone 2` followed by one line per student (`ROLL: 8`, `github-user 4/5`),
+ * or `/marks milestone 2 8` on an individual report. `/marks week N` is still read so the bot can explain
+ * that marks are now given per milestone. Returns null when the comment has no /marks command.
  */
 function parseMarksCommand(body) {
   const lines = String(body || '').replace(/\r\n/g, '\n').split('\n');
@@ -346,10 +378,15 @@ function parseMarksCommand(body) {
   const errors = [];
   const entries = [];
   let week = null;
+  let milestone = null;
   let single = null;
   let rest = lines[i].replace(/^[ \t]*\/marks?\b/i, '').trim();
-  const wm = rest.match(/^(?:week|wk|w)\s*[-:#]?\s*(\d+)\b\s*[:,-]?\s*/i);
-  if (wm) { week = Number(wm[1]); rest = rest.slice(wm[0].length).trim(); }
+  const wm = rest.match(/^(?:(week|wk|w)|milestone|factor|ms|m|f)\s*[-:#]?\s*(\d+)\b\s*[:,-]?\s*/i);
+  if (wm) {
+    if (wm[1]) week = Number(wm[2]);
+    else milestone = Number(wm[2]);
+    rest = rest.slice(wm[0].length).trim();
+  }
   if (rest) {
     const sm = rest.match(/^[:=-]?\s*(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?\s*$/);
     if (sm) single = { value: Number(sm[1]), outOf: sm[2] ? Number(sm[2]) : null };
@@ -363,7 +400,7 @@ function parseMarksCommand(body) {
     if (m) entries.push({ who: m[1], value: Number(m[2]), outOf: m[3] ? Number(m[3]) : null });
     else errors.push(l);
   }
-  return { week, single, entries, errors };
+  return { week, milestone, single, entries, errors };
 }
 
 function extractRemarks(comments, config, botLogin = DEFAULT_BOT) {
@@ -649,6 +686,7 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
     repo,
     repoUrl: `https://github.com/${repo}`,
     config,
+    milestones: milestoneList(config),
     currentWeek: currentWeek(config, now),
     semesterComplete: semesterComplete(config, now),
     groups,
@@ -661,17 +699,21 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
   };
 }
 
+const fmtDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/**
+ * Marks are given per milestone (SLA factor), out of that milestone's maximum, with
+ * "/marks milestone N" and one "ROLL: marks" line per student. Marking opens on the milestone's
+ * start date; later marks for the same student and milestone replace earlier ones.
+ */
 function resolveMarks({ contexts, byIssue, groupMap, config, botLogin }) {
-  const max = Number(config.marksPerWeek) || 10;
+  const msl = milestoneList(config).filter((m) => m.max > 0);
+  const range = msl.length ? `1–${msl.length}` : 'none set up in config.json';
   const found = [];
   for (const ctx of contexts) {
     for (const c of byIssue.get(ctx.issue) || []) {
       if (!c.user || c.user.login === botLogin || !isFaculty(c, config)) continue;
-      let cmd = parseMarksCommand(c.body);
-      if (!cmd && ctx.type === 'individual') {
-        const f = parseFacultyCommand(c.body);
-        if (f && f.score !== null) cmd = { week: null, single: { value: f.score, outOf: f.outOf }, entries: [], errors: [] };
-      }
+      const cmd = parseMarksCommand(c.body);
       if (cmd) found.push({ ctx, c, cmd });
     }
   }
@@ -687,8 +729,10 @@ function resolveMarks({ contexts, byIssue, groupMap, config, botLogin }) {
     if (!g) problems.push(`group "${ctx.groupId || '?'}" is not registered`);
     else if (!canAssess(c, g, config)) problems.push(`${login} is not the assessing faculty for ${g.id}${g.faculty ? ` (assigned: ${g.faculty.name})` : ''}`);
     else {
-      const week = cmd.week !== null ? cmd.week : ctx.week;
-      if (!(week >= 1 && week <= config.totalWeeks)) problems.push(`week is missing or invalid — write "/marks week N" (1–${config.totalWeeks})`);
+      const ms = cmd.milestone !== null ? msl.find((m) => m.n === cmd.milestone) : null;
+      if (cmd.milestone === null && cmd.week !== null) problems.push(`weekly marks are no longer used — marks are given per milestone: write "/marks milestone N" (${range})`);
+      else if (!ms) problems.push(`milestone is missing or invalid — write "/marks milestone N" (${range})`);
+      else if (ms.start && Date.parse(c.created_at) < Date.parse(`${ms.start}T00:00:00${config.timezone || 'Z'}`)) problems.push(`marking for milestone ${ms.n} (${ms.short}) opens on ${fmtDay(ms.start)}`);
       else {
         const entries = cmd.entries.map((e) => ({ ...e, member: findMember(g, e.who) }));
         if (cmd.single) {
@@ -697,13 +741,13 @@ function resolveMarks({ contexts, byIssue, groupMap, config, botLogin }) {
         }
         if (!entries.length && !cmd.single) problems.push('no student marks found under /marks');
         for (const e of entries) {
-          const outOf = e.outOf || max;
+          const outOf = e.outOf || ms.max;
           if (!e.member) { problems.push(`"${e.who}" is not a member of ${g.id} (use roll number or GitHub username)`); continue; }
-          if (!(e.value >= 0 && e.value <= outOf)) { problems.push(`${e.who}: ${e.value} is outside 0–${outOf}`); continue; }
+          if (!(e.value >= 0 && e.value <= outOf)) { problems.push(`${e.who}: ${e.value} is outside 0–${outOf} (milestone ${ms.n} is out of ${ms.max})`); continue; }
           const key = memberKey(e.member);
-          map.set(`${key}|${week}`, {
-            student: key, roll: e.member.roll, name: e.member.name, groupId: g.id, week,
-            value: Math.round((e.value / outOf) * max * 100) / 100, raw: e.value, outOf,
+          map.set(`${key}|${ms.n}`, {
+            student: key, roll: e.member.roll, name: e.member.name, groupId: g.id, milestone: ms.n,
+            value: Math.round((e.value / outOf) * ms.max * 100) / 100, raw: e.value, outOf, max: ms.max,
             by: login, at: c.created_at, issue: ctx.issue, url: c.html_url || null,
           });
         }
@@ -713,7 +757,7 @@ function resolveMarks({ contexts, byIssue, groupMap, config, botLogin }) {
     if (problems.length) markIssues.push({ issue: ctx.issue, issueUrl: ctx.url || null, groupId: ctx.groupId, by: login, at: c.created_at, url: c.html_url || null, problems });
     if (c.id) reactions.push({ commentId: c.id, content: problems.length ? 'confused' : '+1', has: !!(c.reactions && c.reactions[problems.length ? 'confused' : '+1'] > 0) });
   }
-  const marks = [...map.values()].sort((a, b) => a.groupId.localeCompare(b.groupId, 'en', { numeric: true }) || a.student.localeCompare(b.student) || a.week - b.week);
+  const marks = [...map.values()].sort((a, b) => a.groupId.localeCompare(b.groupId, 'en', { numeric: true }) || a.student.localeCompare(b.student) || a.milestone - b.milestone);
   return { marks, markIssues, reactions };
 }
 
@@ -737,7 +781,7 @@ module.exports = {
   slug, parseIssueForm, renderFormBody, normalizeGroupId, parseMembers, parseCommits, parseDate, parseRepo,
   parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, weekDueDate, weekRange, isLate,
   currentWeek, encodeData, decodeData, findBotComment, isFaculty, extractRemarks, renderBotComment,
-  semesterComplete, milestoneList, normalizeMilestone, parseDecision, parseRemoveCommand, findRemovals,
+  semesterComplete, milestoneList, milestoneMaxTotal, milestoneOption, weekOfDate, normalizeMilestone, parseDecision, parseRemoveCommand, findRemovals,
   facultyConfig, facultyForGroup, canAssess, memberKey, findMember, parseMarksCommand, resolveMarks,
   parseRegistration, parseReport, isMember, buildDataset, desiredLabels, groupComments,
   splitCsvLine, parseStudentList, applyStudentList,

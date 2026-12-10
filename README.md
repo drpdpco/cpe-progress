@@ -85,27 +85,39 @@ admin rights on GitHub itself, so keep it as private as a password: never paste 
 
 ### Assessing
 
-Each faculty is assigned 4–5 groups in `config.json` and assesses the individual students of those
-groups **every week** (out of `marksPerWeek`, default 10). Over 15 weeks that gives a total out of 150,
-which the dashboard also scales to `finalMarksOutOf` (default 50).
+Each faculty is assigned 4–5 groups in `config.json`. Weekly submissions are **reviewed** (approve / needs
+revision, with remarks) but carry no marks. **Marks follow the CPE syllabus SLA assessment**: each student gets
+one mark per milestone (SLA factor), out of that factor's maximum, 50 in all:
+
+| # | Milestone (SLA factor) | Max | Marks are entered |
+|---|---|---|---|
+| M1 | Project Selection & Problem definition | 10 | 15 Dec – 24 Dec 2026 |
+| M2 | Literature survey and data collection/ Gathering | 05 | 28 Dec 2026 – 8 Jan 2027 |
+| M3 | Design / concept of project/ Working - Execution of Project | 15 | 11 Jan – 5 Feb 2027 |
+| M4 | Stage wise progress as per Action plan/milestone/ psychomotor motor skills acquired | 10 | 8 Feb – 5 Mar 2027 |
+| M5 | Quality Report Writing | 10 | 8 Mar – 25 Mar 2027 |
+
+Marking for a milestone opens on its start date; marks entered after its end date are still accepted (the
+marksheet shows the milestone as not marked until then). Saving again replaces a student's earlier mark.
 
 **Your faculty dashboard** (*My dashboard* after signing in, bookmark it) shows, from the top:
 **📥 Awaiting your review** (the 10 oldest submissions from your groups you haven't reviewed yet, each tagged
 *👥 Group submission* — the group's weekly report, one per group, sent by one member — or *👤 Individual submission* —
 one student's own weekly task, with a line of what was written), any marking problems, **Submissions · week N**
 (pick a week: for each group, its group submission and then every student's individual submission, or
-*Not submitted*), and **📝 Marks** for each group — not a submission, but where you give each student's weekly marks. Click a submission to
-read it in full with its verified commits, then **✎ Review**. The **Review** page lists the same submissions with filters. Click **✎ Enter marks**, type each
-student's marks, and the dashboard copies a ready-made comment and opens the right GitHub issue — just paste
-and click *Comment*. The bot reacts 👍 when the marks are recorded (😕 if something needs fixing).
+*Not submitted*), and **📝 Marks** for each group — not a submission, but where you give each student one mark per
+milestone. Click a submission to read it in full with its verified commits, then **✎ Review**. The **Review** page
+lists the same submissions with filters. Click **✎ Enter marks** (or a milestone in the marksheet), pick the
+milestone, type each student's marks (the dialog shows how many of that milestone's weeks each student submitted a
+task for) and **Save marks**: it is saved as a comment on the group's registration issue. The bot reacts 👍 when the
+marks are recorded (😕 if something needs fixing).
 
 Commands you can also type directly as comments:
 
 | Command | Effect |
 |---|---|
-| <pre>/marks week 5<br>22CE001: 8<br>22CE002: 7.5</pre> | Weekly marks per student (roll number or GitHub username). Post on the group's weekly report, or on its registration issue if the group missed the week. The latest entry for a student/week wins. |
-| `/marks 8` on an individual report | Marks for that student for that week. |
-| `/approve` or `/revise` | Review decision (assessing teacher or coordinator only): *Approved* / *Needs revision*. The dashboard's **✎ Review** button writes this together with the remark and, for individual tasks, the week's marks. |
+| <pre>/marks milestone 1<br>22CE001: 8<br>22CE002: 7.5</pre> | SLA marks for milestone 1–5, one line per student (roll number or GitHub username), out of that milestone's maximum. Post on the group's registration issue (any of the group's issues works), on or after the milestone's start date. The latest entry for a student/milestone wins. `/marks week N` is no longer used — the bot explains this with 😕. |
+| `/approve` or `/revise` | Review decision (assessing teacher or coordinator only): *Approved* / *Needs revision*. The dashboard's **✎ Review** button writes this together with the remark. |
 | `/remark Good progress, add unit tests.` | Records a remark (multi-line allowed). Students are notified by GitHub. |
 | `/remove <reason>` | Removes a weekly or individual submission (assessing teacher or admin); the dashboard's **🗑 Remove** button writes this. The bot closes the issue as *not planned*, so it disappears from the dashboard, marksheet and PDFs; the student is emailed the reason and can submit again. Restore: an admin clicks **Reopen issue** on GitHub. |
 | `/score 8` or `/score 4/5` | Optional rating of the report; can go on the line after `/remark`. |
@@ -124,7 +136,8 @@ Every night (00:00 IST) the workflow renders PDF reports in the department forma
 the GitHub release **progress-reports**; the dashboard's **Reports** page links to them:
 
 - one per group: group details, the weekly table (date, activities, milestone, Git commit IDs, faculty remarks with
-  scores, status), the weekly marks of every member, each member's individual progress, milestones with target weeks,
+  scores, status), the SLA marks of every member (one per milestone), each member's individual progress, the
+  milestones with their maximum marks and schedule,
   and signature blocks (`reportSignatures` in `config.json`);
 - one per student, a consolidated marksheet, and one file with all groups;
 - **Format K-6** (MSBTE Self Learning Assessment sheet) for the whole class.
@@ -137,8 +150,9 @@ the browser via **🖨 Print** (`print.html`).
 ### Format K-6
 
 **Admin only** (home page, **Marks** and **Reports**). One sheet for the whole class, whichever teacher
-assesses each student: roll no., enrolment no., exam seat no., name, a **✓ Wk N** under each SLA activity (the
-`milestones` — N is the week the student's group reported it) and the final marks out of `finalMarksOutOf`.
+assesses each student: roll no., enrolment no., exam seat no., name, the student's mark under each SLA activity (the
+five `milestones`, each headed with its maximum, e.g. *Quality Report Writing (10)*) and the total out of
+`finalMarksOutOf` (50).
 Get it as a **PDF** (nightly, next to the marksheets), **🖨 Print** it, or **⬇ K-6 Excel** for an `.xlsx` in the
 department layout. Header values (institute code and name, program, semester, subject, subject teacher,
 minimum marks) are in `k6` in `config.json`.
@@ -166,8 +180,8 @@ Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 | `totalWeeks`, `graceDays`, `timezone` | Semester length, grace period, timezone used for deadlines. |
 | `faculty` | The assessing faculty: `{ "github": "username", "name": "Prof. Name", "groups": ["G01", "G02", …] }`. Replace the `FACULTY_n_GITHUB` placeholders with real GitHub usernames. |
 | `admins` | GitHub usernames of the admins (project coordinator, HOD): Admin login, can review and mark **any** group. (`coordinators` is accepted as an older name.) |
-| `marksPerWeek`, `finalMarksOutOf` | Weekly marks scale and the scaled final total. |
-| `milestones` | `{ "name", "from", "to" }` — each milestone with its planned weeks (e.g. Testing & bug fixing, weeks 11–13). The weekly report form lists them with their weeks; keep the names in `.github/ISSUE_TEMPLATE/2-weekly-report.yml` in sync. A milestone not completed by the end of its last planned week is shown as overdue. |
+| `finalMarksOutOf` | Total SLA marks (50). If it differs from the sum of the milestones' `maxMarks`, the total is scaled to it. |
+| `milestones` | The SLA milestones / assessment factors: `{ "name", "short", "maxMarks", "startDate", "endDate" }` (dates `YYYY-MM-DD`). Teachers give one mark per student per milestone, out of `maxMarks`, from `startDate`; after `endDate` an unmarked or unreported milestone shows as overdue. `short` is the column heading on the marksheet. The weekly report form lists them as "Name (15 Dec – 24 Dec)" — keep `.github/ISSUE_TEMPLATE/2-weekly-report.yml` in sync (a test checks it). |
 | `reportSignatures` | Signature lines printed at the bottom of PDF reports. |
 | `k6` | Format K-6 header: `institute` (code and name), `program`, `semester`, `subject`, `subjectTeacher`, `minimumMarks`. |
 | `institute`, `courseName`, `semester`, `academicYear` | Shown in the header. |

@@ -6,9 +6,9 @@ const core = require('../scripts/lib/core');
 const K6 = require('../web/k6.js');
 
 const config = {
-  academicYear: '2026-27', semester: 'VI', semesterStart: '2027-01-04', totalWeeks: 15, marksPerWeek: 10, finalMarksOutOf: 50,
+  academicYear: '2026-27', semester: 'VI', semesterStart: '2027-01-04', totalWeeks: 15, finalMarksOutOf: 15,
   faculty: [{ github: 'ProfA', name: 'Prof. A', groups: ['G01'] }, { github: 'profb', name: 'Prof. B', groups: ['G02'] }],
-  milestones: [{ name: 'Survey', from: 1, to: 2 }, { name: 'Design', from: 3, to: 4 }],
+  milestones: [{ name: 'Survey', maxMarks: 5, startDate: '2027-01-04', endDate: '2027-01-15' }, { name: 'Design', maxMarks: 10, startDate: '2027-01-18', endDate: '2027-01-29' }],
   k6: { institute: '0024, Test Polytechnic', subject: 'CPE - 316004', subjectTeacher: 'Prof. C', minimumMarks: 20 },
 };
 const groups = () => [
@@ -24,7 +24,7 @@ const base = {
     { type: 'individual', groupId: 'G01', week: 3, milestone: 'Design' },
     { type: 'weekly', groupId: 'G02', week: 3, milestone: 'Design' },
   ],
-  marks: [{ student: 'zed', week: 1, value: 10 }, { student: 'zed', week: 2, value: 5 }, { student: 'amy', week: 1, value: 9 }],
+  marks: [{ student: 'zed', milestone: 1, value: 4 }, { student: 'zed', milestone: 2, value: 7.5 }, { student: 'amy', milestone: 2, value: 9 }],
 };
 /** Dataset with an uploaded list, built the same way as sync.js does. */
 function withList(list, extra = {}) {
@@ -84,10 +84,15 @@ test('K-6 without a list: every registered student in one sheet, by roll no., pr
   assert.equal(sh.final, false);
   assert.equal(sh.status, 'Provisional — enrolment / seat no. missing for 3 students');
   const zed = sh.rows[2];
-  assert.deepEqual(zed.activities, [1, null], 'earliest week; duplicate and individual reports ignored');
-  assert.equal(zed.marks, 5); // 15 / 150 × 50
-  assert.deepEqual(sh.rows[1].activities, [null, 3]);
-  assert.equal(K6.tick(1), '✓ Wk 1');
+  assert.deepEqual(zed.activities, [4, 7.5], 'one mark per milestone');
+  assert.equal(zed.marks, 11.5); // total of the milestone marks, out of 5 + 10
+  assert.deepEqual(sh.rows[0].activities, [null, 9]);
+  assert.deepEqual(sh.rows[1].activities, [null, null]);
+  assert.equal(sh.rows[1].marks, 0);
+  assert.deepEqual(K6.milestones(base).map((m) => [m.n, m.name, m.max]), [[1, 'Survey', 5], [2, 'Design', 10]]);
+  // a different finalMarksOutOf scales the total
+  const half = K6.sheet({ ...base, config: { ...config, finalMarksOutOf: 30 }, groups: groups() });
+  assert.equal(half.rows[2].marks, 23);
 });
 
 test('K-6 with the uploaded list: list names, unregistered students included, final sorted by seat no.', () => {
@@ -104,7 +109,7 @@ test('K-6 with the uploaded list: list names, unregistered students included, fi
   assert.deepEqual(sh.rows.map((r) => r.name), ['Newcomer', 'Amy', 'Bob', 'Zed Z.']);
   assert.equal(sh.rows[0].registered, false);
   assert.equal(sh.rows[0].marks, 0);
-  assert.equal(sh.rows[3].marks, 5);
+  assert.equal(sh.rows[3].marks, 11.5);
 
   // still running → provisional and by roll no., even with every number present
   const running = K6.sheet(withList(list, { semesterComplete: false, currentWeek: 9 }));
@@ -126,7 +131,9 @@ test('K-6 print view and Excel: header from config, escaped, one sheet with prin
   assert.match(h, /Institute Code and Name : 0024, Test Polytechnic/);
   assert.match(h, /Subject Teacher : Prof\. C/);
   assert.match(h, /Provisional — up to week 6 of 15/);
-  assert.match(h, /✓ Wk 1/);
+  assert.match(h, /<th class="act">Survey \(05\)<\/th><th class="act">Design \(10\)<\/th>/);
+  assert.match(h, /<td>9<\/td><td><strong>9<\/strong><\/td>/);
+  assert.match(h, /SLA Marks according to LE scheme<br>\(15\)/);
   assert.equal((h.match(/class="page k6"/g) || []).length, 1);
 
   const files = unzipStored(K6.xlsx(ds));
@@ -136,7 +143,9 @@ test('K-6 print view and Excel: header from config, escaped, one sheet with prin
   const s1 = files['xl/worksheets/sheet1.xml'];
   assert.match(s1, /<c r="A10" s="\d+"><v>2<\/v><\/c>/);
   assert.match(s1, /Amy &amp; Co/);
-  assert.match(s1, /<c r="G10" s="\d+"><v>3<\/v><\/c>/); // 9 / 150 × 50, after the 2 activities
+  assert.match(s1, /<c r="F10" s="\d+"><v>9<\/v><\/c>/); // Amy's "Design" mark
+  assert.match(s1, /<c r="G10" s="\d+"><v>9<\/v><\/c>/); // total, after the 2 activities
+  assert.match(s1, /Survey \(05\)/);
   assert.match(s1, /<mergeCell ref="E8:F8"\/>/);
   assert.match(s1, /Provisional — up to week 6 of 15/);
 });

@@ -24,10 +24,14 @@ const DAY = 864e5;
 
 const now = new Date();
 const startMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (8 * 7 + 3) * DAY;
+// The demo semester starts ~8 weeks ago; move the milestone dates by the same amount.
+const shift = startMs - Date.parse(`${baseConfig.semesterStart}T00:00:00Z`);
+const moved = (iso) => (iso ? new Date(Date.parse(`${iso}T00:00:00Z`) + shift).toISOString().slice(0, 10) : iso);
 const config = {
   ...baseConfig,
   semesterStart: new Date(startMs).toISOString().slice(0, 10),
   semesterEnd: new Date(startMs + (7 * baseConfig.totalWeeks - 1) * DAY).toISOString().slice(0, 10),
+  milestones: baseConfig.milestones.map((m) => (typeof m === 'string' ? m : { ...m, startDate: moved(m.startDate), endDate: moved(m.endDate) })),
   admins: ['hod-demo'],
   faculty: [
     { github: 'kulkarni-demo', name: 'Prof. S. Kulkarni', groups: ['G01', 'G02', 'G03', 'G04'] },
@@ -39,7 +43,7 @@ const config = {
 const MSL = core.milestoneList(config);
 const MS = MSL.map((m) => m.name);
 // activity text per milestone (index into ACTIVITY)
-const ACT_OF = [0, 1, 2, 4, 5, 6, 8];
+const ACT_OF = [0, 1, 2, 5, 8];
 const facultyOf = (gid) => config.faculty.find((f) => f.groups.includes(gid));
 const curWeek = core.currentWeek(config, now);
 
@@ -139,7 +143,7 @@ for (const g of groups) {
     const g0 = g.done || (g.done = new Set());
     const finishing = MSL.findIndex((m, i) => !g0.has(i) && (w === m.to || (w === m.to + 1 && rand() < 0.9)) && rand() < 0.88);
     if (finishing > -1) g0.add(finishing);
-    const milestone = finishing > -1 ? `${MSL[finishing].name} (weeks ${MSL[finishing].from}–${MSL[finishing].to})` : 'No new milestone this week';
+    const milestone = finishing > -1 ? core.milestoneOption(MSL[finishing]) : 'No new milestone this week';
     const shas = Array.from({ length: 1 + Math.floor(rand() * 3) }, () => hex(40));
     const submitter = g.id === 'G03' && w === 4 ? 'outsider-demo' : pick(g.members).github;
     const reportDate = new Date(Math.min(created, weekEnd)).toISOString().slice(0, 10);
@@ -187,25 +191,32 @@ for (const g of groups) {
   }
 }
 
-// Weekly marks: the assessing faculty posts one /marks comment per group per assessed week —
-// on that week's group report, or on the registration issue when the group missed the week.
+// SLA marks: one "/marks milestone N" comment per group on its registration issue, for each milestone whose
+// marking has opened — nearly all closed milestones are marked, about half of the one open now.
+// A student's mark follows their skill and how many of the milestone's weeks they submitted a task for.
+const nowMs = now.getTime();
 for (const g of groups) {
-  for (let w = 1; w < curWeek; w++) {
-    if (rand() > (w >= curWeek - 1 ? 0.55 : 0.93)) continue; // recent weeks not fully assessed yet
-    const weekly = issues.find((i) => i.labels[0].name === 'weekly-report' && i.title === `[Weekly] ${g.id} · Week ${w}`);
+  for (const ms of MSL.filter((m) => m.max > 0)) {
+    const opens = Date.parse(`${ms.start}T00:00:00Z`);
+    const ends = Date.parse(`${ms.end}T23:59:59Z`);
+    if (opens > nowMs) continue;
+    const over = ends < nowMs;
+    if (rand() > (over ? 0.93 : 0.5)) continue;
+    const wks = Array.from({ length: ms.to - ms.from + 1 }, (_, i) => ms.from + i).filter((w) => w <= curWeek);
     const lines = g.members.map((m, k) => {
-      const did = issues.some((i) => i._member === m && i.title.startsWith(`[Individual] ${g.id} · Week ${w} `));
-      const v = Math.max(0, Math.min(10, Math.round((did ? g.skill[k] + rand() * 1.5 : 2 + rand() * 3) * 2) / 2));
-      return `${m.roll}: ${v}`;
+      const did = wks.filter((w) => issues.some((i) => i._member === m && i.title.startsWith(`[Individual] ${g.id} · Week ${w} `))).length;
+      const share = wks.length ? did / wks.length : 1;
+      const v = ms.max * (0.3 + 0.7 * share) * (g.skill[k] / 9) + (rand() - 0.5) * ms.max * 0.1;
+      return `${m.roll}: ${Math.max(0, Math.min(ms.max, Math.round(v * 2) / 2))}`;
     });
-    const when = startMs + (7 * w + 2 + Math.floor(rand() * 3)) * DAY;
-    if (weekly) mkComment(weekly, g.fac, `/marks\n${lines.join('\n')}`, when);
-    else mkComment(g.reg, g.fac, `/marks week ${w}\n${lines.join('\n')}`, when);
+    const when = over ? ends + (1 + Math.floor(rand() * 3)) * DAY : Math.max(opens + 10 * 3600e3, nowMs - 20 * 3600e3);
+    mkComment(g.reg, g.fac, `/marks milestone ${ms.n}\n${lines.join('\n')}`, Math.min(when, nowMs - 3600e3));
   }
 }
-// A couple of deliberate mistakes so the "Marking problems" list has something to show.
-mkComment(groups[1].reg, groups[6].fac, `/marks week 2\n${groups[1].members[0].roll}: 9`, startMs + 17 * DAY);
-mkComment(groups[9].reg, groups[9].fac, `/marks week 3\n${groups[9].members[0].roll}: 8\n22CE999: 7`, startMs + 25 * DAY);
+// A few deliberate mistakes so the "Marking problems" list has something to show.
+mkComment(groups[1].reg, groups[6].fac, `/marks milestone 1\n${groups[1].members[0].roll}: 9`, startMs + 12 * DAY);
+mkComment(groups[9].reg, groups[9].fac, `/marks milestone 2\n${groups[9].members[0].roll}: 4\n22CE999: 3`, startMs + 26 * DAY);
+mkComment(groups[4].reg, groups[4].fac, `/marks week 3\n${groups[4].members[0].roll}: 8`, startMs + 23 * DAY);
 
 // Pass 1: build to learn verify hashes; then fabricate bot verification comments; pass 2: final.
 const repo = process.env.GITHUB_REPOSITORY || 'sample/capstone-progress';

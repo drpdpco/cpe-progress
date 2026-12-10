@@ -11,17 +11,17 @@ body:
         Made a mistake, or your teacher asked for a revision? The member who submitted it **edits the issue** instead of opening a new one — the automated checks re-run.
         A bot verifies every commit ID against your group's repository within a minute or two.
 
-        **Project milestones**
+        **Project milestones (SLA assessment factors)**
 
-        | # | Milestone | Weeks |
-        |---|---|---|
-        | 1 | Problem identification & literature survey | 1–2 |
-        | 2 | Requirement analysis (SRS) | 2–3 |
-        | 3 | System design (architecture, UML, DB) | 3–4 |
-        | 4 | Implementation - Phase 1 (core modules) | 4–9 |
-        | 5 | Implementation - Phase 2 (integration) | 9–11 |
-        | 6 | Testing & bug fixing | 11–13 |
-        | 7 | Final report, documentation & demo | 13–15 |
+        Your teacher gives each student one mark per milestone, out of the marks shown, during or after its schedule.
+
+        | # | Milestone | Marks | Schedule |
+        |---|---|---|---|
+        | 1 | Project Selection & Problem definition | 10 | 15 Dec 2026 – 24 Dec 2026 |
+        | 2 | Literature survey and data collection/ Gathering | 5 | 28 Dec 2026 – 8 Jan 2027 |
+        | 3 | Design / concept of project/ Working - Execution of Project | 15 | 11 Jan 2027 – 5 Feb 2027 |
+        | 4 | Stage wise progress as per Action plan/milestone/ psychomotor motor skills acquired | 10 | 8 Feb 2027 – 5 Mar 2027 |
+        | 5 | Quality Report Writing | 10 | 8 Mar 2027 – 25 Mar 2027 |
   - type: input
     id: group
     attributes:
@@ -59,16 +59,14 @@ body:
     id: milestone
     attributes:
       label: Milestone achieved
-      description: Pick the milestone your group completed this week (planned weeks in brackets).
+      description: Pick the milestone your group completed this week (its schedule in brackets).
       options:
         - No new milestone this week
-        - "Problem identification & literature survey (weeks 1–2)"
-        - "Requirement analysis (SRS) (weeks 2–3)"
-        - "System design (architecture, UML, DB) (weeks 3–4)"
-        - "Implementation - Phase 1 (core modules) (weeks 4–9)"
-        - "Implementation - Phase 2 (integration) (weeks 9–11)"
-        - "Testing & bug fixing (weeks 11–13)"
-        - "Final report, documentation & demo (weeks 13–15)"
+        - "Project Selection & Problem definition (15 Dec – 24 Dec)"
+        - "Literature survey and data collection/ Gathering (28 Dec – 8 Jan)"
+        - "Design / concept of project/ Working - Execution of Project (11 Jan – 5 Feb)"
+        - "Stage wise progress as per Action plan/milestone/ psychomotor motor skills acquired (8 Feb – 5 Mar)"
+        - "Quality Report Writing (8 Mar – 25 Mar)"
     validations:
       required: true
   - type: textarea

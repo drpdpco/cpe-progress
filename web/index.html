@@ -75,7 +75,6 @@
         <label><input type="radio" name="decision" value="revise"> ↺ Needs revision</label>
         <label><input type="radio" name="decision" value="" checked> Comment only</label>
       </div>
-      <div id="review-marks-row" class="field" style="max-width:260px"><label for="review-marks" id="review-marks-label">Marks for this week</label><input id="review-marks" type="number" min="0" step="0.5" placeholder="e.g. 8"></div>
       <label for="remark-text">Remark</label>
       <textarea id="remark-text" rows="5" placeholder="e.g. Good progress. Add unit tests for the API module before next review."></textarea>
       <label for="remark-score" id="remark-score-label">Report score (optional)</label>
@@ -160,8 +159,9 @@
     <form method="dialog" id="marks-form">
       <h3 id="marks-title">Enter marks</h3>
       <p class="muted small" id="marks-sub"></p>
-      <div class="field" style="max-width:160px"><label for="marks-week">Week</label><select id="marks-week"></select></div>
-      <table class="data marks-input"><thead><tr><th>Roll no.</th><th>Student</th><th>Individual report</th><th class="num">Marks</th></tr></thead><tbody id="marks-rows"></tbody></table>
+      <div class="field" style="max-width:520px"><label for="marks-ms">Milestone (SLA factor)</label><select id="marks-ms"></select></div>
+      <p class="small" id="marks-work" style="margin:0 0 8px"></p>
+      <table class="data marks-input"><thead><tr><th>Roll no.</th><th>Student</th><th>Individual tasks in these weeks</th><th class="num">Marks</th></tr></thead><tbody id="marks-rows"></tbody></table>
       <div class="preview-box">
         <span class="muted small" id="marks-hint"></span>
         <pre id="marks-preview"></pre>

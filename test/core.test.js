@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const core = require('../scripts/lib/core');
 
 const config = { semesterStart: '2027-01-04', totalWeeks: 15, graceDays: 2, timezone: '+05:30', faculty: ['prof-x'], milestones: [] };
@@ -203,18 +205,24 @@ test('renderBotComment neutralises mentions and table-breaking text', () => {
 
 // ------------------------------------------------------------- marks ----
 const mcfg = {
-  ...config, marksPerWeek: 10, coordinators: ['coord'],
+  ...config, coordinators: ['coord'],
   faculty: [{ github: 'fac-a', name: 'Prof A', groups: ['G01'] }, { github: 'fac-b', name: 'Prof B', groups: ['G02'] }],
+  milestones: [
+    { name: 'Problem definition', maxMarks: 10, startDate: '2027-01-04', endDate: '2027-01-08' },
+    { name: 'Survey', maxMarks: 5, startDate: '2027-01-11', endDate: '2027-01-20' },
+  ],
 };
 
-test('parseMarksCommand reads week headers, per-student lines and single values', () => {
-  assert.deepEqual(core.parseMarksCommand('/marks week 3\n22CE001: 8\n- @alice 7/10\nbob - 9\n\nnonsense line here'), {
-    week: 3, single: null,
+test('parseMarksCommand reads milestone (and old week) headers, per-student lines and single values', () => {
+  assert.deepEqual(core.parseMarksCommand('/marks milestone 3\n22CE001: 8\n- @alice 7/10\nbob - 9\n\nnonsense line here'), {
+    week: null, milestone: 3, single: null,
     entries: [{ who: '22CE001', value: 8, outOf: null }, { who: 'alice', value: 7, outOf: 10 }, { who: 'bob', value: 9, outOf: null }],
     errors: ['nonsense line here'],
   });
-  assert.deepEqual(core.parseMarksCommand('/marks 8.5'), { week: null, single: { value: 8.5, outOf: null }, entries: [], errors: [] });
-  assert.deepEqual(core.parseMarksCommand('/marks w12 4/5'), { week: 12, single: { value: 4, outOf: 5 }, entries: [], errors: [] });
+  assert.deepEqual(core.parseMarksCommand('/marks 8.5'), { week: null, milestone: null, single: { value: 8.5, outOf: null }, entries: [], errors: [] });
+  assert.deepEqual(core.parseMarksCommand('/marks m2 4/5'), { week: null, milestone: 2, single: { value: 4, outOf: 5 }, entries: [], errors: [] });
+  assert.deepEqual(core.parseMarksCommand('/marks w12 4/5'), { week: 12, milestone: null, single: { value: 4, outOf: 5 }, entries: [], errors: [] });
+  assert.equal(core.parseMarksCommand('/marks factor 1\n22CE001: 8').milestone, 1);
   assert.equal(core.parseMarksCommand('/remark nice'), null);
 });
 
@@ -242,29 +250,34 @@ function marksFixture() {
 }
 const cm = (id, issue, login, body, at, extra = {}) => ({ id, issue_number: issue, user: { login }, author_association: 'NONE', body, created_at: at, ...extra });
 
-test('marks: assigned faculty, coordinators and owner only; latest wins; problems reported', () => {
+test('marks: one per milestone, out of its maximum, from its start date; assigned faculty, coordinators and owner only; latest wins', () => {
   const comments = [
-    cm(1, 3, 'fac-a', '/marks\n22CE001: 8\nbob: 6', '2027-01-10T00:00:00Z'), // week from report (1)
-    cm(2, 3, 'fac-b', '/marks\n22CE001: 2', '2027-01-10T01:00:00Z'), // not assigned to G01
-    cm(3, 3, 'alice', '/marks\n22CE001: 10', '2027-01-10T02:00:00Z'), // student: ignored silently
-    cm(4, 1, 'coord', '/marks week 1\n22CE001: 9\nzed: 5', '2027-01-11T00:00:00Z'), // overrides #1 for alice, zed unknown
-    cm(5, 4, 'fac-a', '/score 4/5', '2027-01-12T00:00:00Z', { reactions: { '+1': 1 } }), // individual report: bob week 2 = 8/10
-    cm(6, 1, 'fac-a', '/marks\n22CE002: 7', '2027-01-12T00:00:00Z'), // registration without week
-    cm(7, 2, 'owner', '/marks week 1\ncarol 11', '2027-01-12T00:00:00Z', {}), // out of range (owner allowed)
+    cm(1, 1, 'fac-a', '/marks milestone 1\n22CE001: 8\nbob: 6', '2027-01-10T00:00:00Z'),
+    cm(2, 1, 'fac-b', '/marks milestone 1\n22CE001: 2', '2027-01-10T01:00:00Z'), // not assigned to G01
+    cm(3, 1, 'alice', '/marks milestone 1\n22CE001: 10', '2027-01-10T02:00:00Z'), // student: ignored silently
+    cm(8, 1, 'fac-a', '/marks milestone 2\n22CE001: 4', '2027-01-10T12:00:00Z'), // before 11 Jan (IST): too early
+    cm(4, 3, 'coord', '/marks m1\n22CE001: 9\nzed: 5', '2027-01-11T00:00:00Z'), // on a weekly report: overrides #1 for alice, zed unknown
+    cm(5, 4, 'fac-a', '/marks milestone 2 4/5', '2027-01-12T00:00:00Z', { reactions: { '+1': 1 } }), // individual report: bob
+    cm(6, 1, 'fac-a', '/marks week 1\n22CE002: 7', '2027-01-12T00:00:00Z'), // old weekly marks: explained
+    cm(7, 2, 'owner', '/marks milestone 2\ncarol 6', '2027-01-12T00:00:00Z', { author_association: 'OWNER' }), // over the maximum (owner allowed)
+    cm(10, 1, 'fac-a', '/marks\n22CE002: 7', '2027-01-12T00:00:00Z'), // no milestone
+    cm(9, 4, 'fac-a', '/score 4/5', '2027-01-12T01:00:00Z'), // a report score is not a mark any more
   ];
-  comments[6].author_association = 'OWNER';
   const ds = core.buildDataset({ issues: marksFixture(), comments, config: mcfg, repo: 'o/r' });
-  const got = Object.fromEntries(ds.marks.map((m) => [`${m.student}|${m.week}`, [m.value, m.by]]));
-  assert.deepEqual(got, { 'alice|1': [9, 'coord'], 'bob|1': [6, 'fac-a'], 'bob|2': [8, 'fac-a'] });
+  const got = Object.fromEntries(ds.marks.map((m) => [`${m.student}|${m.milestone}`, [m.value, m.max, m.by]]));
+  assert.deepEqual(got, { 'alice|1': [9, 10, 'coord'], 'bob|1': [6, 10, 'fac-a'], 'bob|2': [4, 5, 'fac-a'] });
   const probs = ds.markIssues.map((x) => x.problems.join('; '));
-  assert.equal(probs.length, 4);
+  assert.equal(probs.length, 6);
   assert.match(probs[0], /fac-b is not the assessing faculty for G01/);
-  assert.match(probs[1], /"zed" is not a member/);
-  assert.match(probs[2], /week is missing/);
-  assert.match(probs[3], /11 is outside 0–10/);
+  assert.match(probs[1], /marking for milestone 2 \(Survey\) opens on 11 Jan 2027/);
+  assert.match(probs[2], /"zed" is not a member/);
+  assert.match(probs[3], /weekly marks are no longer used .*\/marks milestone N" \(1–2\)/);
+  assert.match(probs[4], /carol: 6 is outside 0–5 \(milestone 2 is out of 5\)/);
+  assert.match(probs[5], /milestone is missing or invalid/);
   assert.deepEqual(ds._reactions.map((r) => [r.commentId, r.content, r.has]),
-    [[1, '+1', false], [2, 'confused', false], [4, 'confused', false], [5, '+1', true], [6, 'confused', false], [7, 'confused', false]]);
+    [[1, '+1', false], [2, 'confused', false], [8, 'confused', false], [4, 'confused', false], [5, '+1', true], [6, 'confused', false], [7, 'confused', false], [10, 'confused', false]]);
   assert.deepEqual(ds.groups.map((g) => g.faculty && g.faculty.name), ['Prof A', 'Prof B']);
+  assert.deepEqual(ds.milestones.map((m) => [m.n, m.max, m.from, m.to]), [[1, 10, 1, 1], [2, 5, 2, 3]]);
 });
 
 test('semester end stretches the last week; completion and milestones', () => {
@@ -278,8 +291,30 @@ test('semester end stretches the last week; completion and milestones', () => {
   assert.equal(core.currentWeek(c, new Date('2027-03-30T12:00:00Z')), 15);
   assert.equal(core.semesterComplete(c, new Date('2027-04-02T18:00:00Z')), false);
   assert.equal(core.semesterComplete(c, new Date('2027-04-03T00:00:00Z')), true);
-  assert.deepEqual(core.milestoneList(c), [{ name: 'A', from: null, to: null, week: null }, { name: 'B', from: 4, to: 4, week: 4 }]);
-  assert.deepEqual(core.milestoneList({ milestones: [{ name: 'Testing & bug fixing', from: 11, to: 13 }] }), [{ name: 'Testing & bug fixing', from: 11, to: 13, week: 13 }]);
+  const none = { max: 0, start: null, end: null };
+  assert.deepEqual(core.milestoneList(c), [{ n: 1, name: 'A', short: 'A', ...none, from: null, to: null, week: null }, { n: 2, name: 'B', short: 'B', ...none, from: 4, to: 4, week: 4 }]);
+  assert.deepEqual(core.milestoneList({ milestones: [{ name: 'Testing & bug fixing', from: 11, to: 13 }] }),
+    [{ n: 1, name: 'Testing & bug fixing', short: 'Testing & bug fixing', ...none, from: 11, to: 13, week: 13 }]);
+  assert.equal(core.weekOfDate(c, '2026-12-21'), 1);
+  assert.equal(core.weekOfDate(c, '2026-12-22'), 2);
+  assert.equal(core.weekOfDate(c, '2027-04-30'), 15);
+});
+
+test('config.json: the five SLA factors are the milestones, 50 marks in all, scheduled by date', () => {
+  const real = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.json'), 'utf8'));
+  const list = core.milestoneList(real);
+  assert.deepEqual(list.map((m) => [m.max, m.start, m.end, m.from, m.to]), [
+    [10, '2026-12-15', '2026-12-24', 1, 2], [5, '2026-12-28', '2027-01-08', 2, 4], [15, '2027-01-11', '2027-02-05', 4, 8],
+    [10, '2027-02-08', '2027-03-05', 8, 12], [10, '2027-03-08', '2027-03-25', 12, 15]]);
+  assert.equal(core.milestoneMaxTotal(real), 50);
+  assert.equal(real.finalMarksOutOf, 50);
+  // The weekly report form lists exactly these milestones, in the same words the dashboard uses.
+  const yml = fs.readFileSync(path.join(__dirname, '..', '.github', 'ISSUE_TEMPLATE', '2-weekly-report.yml'), 'utf8').replace(/\r\n/g, '\n');
+  const block = yml.slice(yml.indexOf('id: milestone\n'), yml.indexOf('validations:', yml.indexOf('id: milestone\n')));
+  const options = [...block.matchAll(/^ {8}- "?(.*?)"?$/gm)].map((m) => m[1]);
+  assert.deepEqual(options, ['No new milestone this week', ...list.map(core.milestoneOption)]);
+  assert.equal(core.milestoneOption(list[4]), 'Quality Report Writing (8 Mar – 25 Mar)');
+  assert.deepEqual(options.slice(1).map(core.normalizeMilestone), list.map((m) => m.name));
 });
 
 test('milestone dropdown values are normalised to the milestone name', () => {
@@ -287,6 +322,7 @@ test('milestone dropdown values are normalised to the milestone name', () => {
   assert.equal(core.normalizeMilestone('Requirement analysis (SRS) (weeks 2-3)'), 'Requirement analysis (SRS)');
   assert.equal(core.normalizeMilestone('Requirement analysis (SRS)'), 'Requirement analysis (SRS)');
   assert.equal(core.normalizeMilestone('No new milestone this week'), 'No new milestone this week');
+  assert.equal(core.normalizeMilestone('Literature survey and data collection/ Gathering (28 Dec – 8 Jan)'), 'Literature survey and data collection/ Gathering');
   const issue = { number: 1, title: '[Weekly]', labels: [{ name: 'weekly-report' }], user: { login: 'a' }, created_at: '2027-01-01T00:00:00Z',
     body: core.renderFormBody(core.FORM_LABELS.weekly, { group_number: 'G01', week_number: '9', milestone_achieved: 'Implementation - Phase 1 (core modules) (weeks 4–9)' }) };
   assert.equal(core.parseReport(issue, 'weekly').milestone, 'Implementation - Phase 1 (core modules)');

@@ -41,16 +41,20 @@
     const last = D.semesterComplete ? cfg.totalWeeks : Math.max(1, Math.min(cfg.totalWeeks, D.currentWeek || 1));
     return Array.from({ length: last }, (_, i) => i + 1);
   };
-  const maxWeek = () => Number(cfg.marksPerWeek) || 10;
-  const maxTotal = () => maxWeek() * cfg.totalWeeks;
-  const finalOutOf = () => Number(cfg.finalMarksOutOf) || maxTotal();
   const memberKey = (m) => String(m.github || m.roll || m.name || '').toLowerCase();
-  const milestones = () => (cfg.milestones || []).map((m) => {
-    if (typeof m === 'string') return { name: m, from: null, to: null, week: null };
-    const to = m.to || m.week || null;
-    return { name: m.name, from: m.from || to, to, week: to };
-  });
+  /** The SLA milestones (assessment factors) as computed by the sync — scripts/lib/core.js milestoneList. */
+  const milestones = () => D.milestones || (cfg.milestones || []).map((m, i) => (typeof m === 'string'
+    ? { n: i + 1, name: m, short: m, max: 0, start: null, end: null, from: null, to: null, week: null }
+    : { n: i + 1, name: m.name, short: m.short || m.name, max: Number(m.maxMarks) || 0, start: m.startDate || null, end: m.endDate || null, from: m.from || m.to || null, to: m.to || null, week: m.to || null }));
+  // Marks: one per milestone, each out of its own maximum; total out of their sum (scaled only if finalMarksOutOf differs).
+  const markMilestones = () => milestones().filter((m) => m.max > 0);
+  const maxTotal = () => markMilestones().reduce((a, m) => a + m.max, 0);
+  const finalOutOf = () => Number(cfg.finalMarksOutOf) || maxTotal();
+  const scaled = () => maxTotal() > 0 && finalOutOf() !== maxTotal();
+  const msOpen = (ms) => !ms.start || genAt() >= Date.parse(`${ms.start}T00:00:00${cfg.timezone || 'Z'}`);
+  const msOver = (ms) => (ms.end ? genAt() > Date.parse(`${ms.end}T23:59:59${cfg.timezone || 'Z'}`) : !!ms.week && genAt() > dueMs(ms.week));
   const weeksText = (ms) => (ms.from && ms.to ? (ms.from === ms.to ? String(ms.to) : `${ms.from}–${ms.to}`) : '—');
+  const msDates = (ms) => (ms.start && ms.end ? `${fmtDate(ms.start)} – ${fmtDate(ms.end)}` : `weeks ${weeksText(ms)}`);
   const facultyName = (login) => {
     const f = (cfg.faculty || []).find((x) => typeof x === 'object' && String(x.github).toLowerCase() === String(login).toLowerCase());
     return f ? f.name : login;
@@ -75,14 +79,14 @@
     idx.marks = new Map();
     for (const m of D.marks || []) {
       if (!idx.marks.has(m.student)) idx.marks.set(m.student, new Map());
-      idx.marks.get(m.student).set(m.week, m);
+      if (m.milestone !== undefined) idx.marks.get(m.student).set(m.milestone, m);
     }
   }
   const marksOf = (key) => idx.marks.get(key) || new Map();
   function total(key) {
     let sum = 0;
     for (const m of marksOf(key).values()) sum += m.value;
-    return { sum: Math.round(sum * 100) / 100, final: Math.round((sum / maxTotal()) * finalOutOf() * 10) / 10, count: marksOf(key).size };
+    return { sum: Math.round(sum * 100) / 100, final: Math.round((scaled() ? (sum / maxTotal()) * finalOutOf() : sum) * 10) / 10, count: marksOf(key).size };
   }
 
   function status(r, w) {
@@ -113,31 +117,29 @@
       <div class="gen">Generated on ${new Date(D.generatedAt).toLocaleString('en-IN')} by ${esc(cfg.courseName)} Progress Tracker · data from ${esc(D.repo)}${DEMO ? ' · SAMPLE DATA' : ''}</div>`;
   }
 
+  /** Students × milestones: one mark per SLA milestone, then the total. */
   function marksTable(rows) {
-    const ws = Array.from({ length: cfg.totalWeeks }, (_, i) => i + 1);
+    const mss = markMilestones();
     return `<table class="marks"><thead><tr><th class="l">Roll no.</th><th class="l">Student name</th>${rows.some((x) => x.group) ? '<th class="l">Group</th>' : ''}
-      ${ws.map((w) => `<th>W${w}</th>`).join('')}<th>Total<br>/${maxTotal()}</th><th>Final<br>/${finalOutOf()}</th></tr></thead><tbody>
+      ${mss.map((ms) => `<th title="${esc(ms.name)}">M${ms.n} ${esc(ms.short || '')}<br>/${ms.max}</th>`).join('')}<th>Total<br>/${maxTotal()}</th>${scaled() ? `<th>Final<br>/${finalOutOf()}</th>` : ''}</tr></thead><tbody>
       ${rows.map(({ m, group }) => {
         const k = memberKey(m);
         const mm = marksOf(k);
         const t = total(k);
         return `<tr><td class="l">${esc(m.roll || '—')}</td><td class="l">${esc(m.name)}</td>${group ? `<td class="l">${esc(group.id)}</td>` : ''}
-          ${ws.map((w) => `<td>${mm.has(w) ? fmtNum(mm.get(w).value) : (genAt() > dueMs(w) ? '–' : '')}</td>`).join('')}
-          <td><strong>${fmtNum(t.sum)}</strong></td><td><strong>${fmtNum(t.final)}</strong></td></tr>`;
+          ${mss.map((ms) => `<td>${mm.has(ms.n) ? fmtNum(mm.get(ms.n).value) : (msOver(ms) ? '–' : '')}</td>`).join('')}
+          <td><strong>${fmtNum(t.sum)}</strong></td>${scaled() ? `<td><strong>${fmtNum(t.final)}</strong></td>` : ''}</tr>`;
       }).join('')}</tbody></table>`;
   }
 
-  function individualTable(m, group) {
-    const k = memberKey(m);
+  function individualTable(m) {
     const map = (m.github && idx.indiv.get(m.github.toLowerCase())) || new Map();
-    const mm = marksOf(k);
-    return `<table><thead><tr><th class="c" style="width:4%">Week</th><th style="width:8%">Date</th><th style="width:25%">Tasks completed</th><th style="width:10%">Module</th>
-      <th style="width:12%">Git Commit ID</th><th class="c" style="width:5%">Hours</th><th style="width:24%">Faculty remarks</th><th class="c" style="width:6%">Marks<br>/${maxWeek()}</th><th style="width:8%">Status</th></tr></thead><tbody>
+    return `<table><thead><tr><th class="c" style="width:4%">Week</th><th style="width:8%">Date</th><th style="width:27%">Tasks completed</th><th style="width:10%">Module</th>
+      <th style="width:12%">Git Commit ID</th><th class="c" style="width:5%">Hours</th><th style="width:26%">Faculty remarks</th><th style="width:8%">Status</th></tr></thead><tbody>
       ${weeksShown().map((w) => {
         const r = map.get(w);
-        const mk = mm.get(w);
         return `<tr><td class="c">${w}</td><td>${r ? fmtDate(r.date || r.createdAt) : '—'}</td><td>${r ? lines(r.activities) : '—'}</td><td>${r ? esc(r.contribution || '—') : '—'}</td>
-          <td>${commits(r)}</td><td class="c">${r && r.hours ? esc(r.hours) : '—'}</td><td>${remarks(r)}</td><td class="c">${mk ? `<strong>${fmtNum(mk.value)}</strong>` : '—'}</td><td>${status(r, w)}</td></tr>`;
+          <td>${commits(r)}</td><td class="c">${r && r.hours ? esc(r.hours) : '—'}</td><td>${remarks(r)}</td><td>${status(r, w)}</td></tr>`;
       }).join('')}</tbody></table>`;
   }
 
@@ -163,19 +165,19 @@
         }).join('')}
       </tbody></table>
 
-      <h3>Weekly marks of team members (out of ${maxWeek()} per week)</h3>
+      <h3>SLA marks of team members (one mark per milestone)</h3>
       ${marksTable(g.members.map((m) => ({ m })))}
 
       <h3>Individual progress of team members</h3>
-      ${g.members.map((m) => `<h4>${esc(m.name)}${m.roll ? ` (${esc(m.roll)})` : ''}${m.github ? ` <span class="muted">· GitHub: ${esc(m.github)}</span>` : ''} — total ${fmtNum(total(memberKey(m)).sum)}/${maxTotal()}, final ${fmtNum(total(memberKey(m)).final)}/${finalOutOf()}</h4>${individualTable(m, g)}`).join('')}
+      ${g.members.map((m) => `<h4>${esc(m.name)}${m.roll ? ` (${esc(m.roll)})` : ''}${m.github ? ` <span class="muted">· GitHub: ${esc(m.github)}</span>` : ''} — SLA marks ${fmtNum(total(memberKey(m)).final)}/${finalOutOf()}</h4>${individualTable(m, g)}`).join('')}
 
-      <h3>Milestones</h3>
-      <table><thead><tr><th class="c" style="width:4%">#</th><th>Milestone</th><th class="c" style="width:14%">Planned weeks</th><th style="width:24%">Status</th></tr></thead><tbody>
+      <h3>Milestones (SLA factors)</h3>
+      <table><thead><tr><th class="c" style="width:4%">#</th><th>Milestone</th><th class="c" style="width:8%">Max marks</th><th class="c" style="width:22%">Schedule</th><th style="width:22%">Status</th></tr></thead><tbody>
         ${milestones().map((ms, i) => {
           const st = done.has(ms.name) ? `Completed (week ${done.get(ms.name)})${ms.to && done.get(ms.name) > ms.to ? ' – late' : ''}`
-            : ms.week && genAt() > dueMs(ms.week) ? '<span class="bad">Pending (overdue)</span>'
-            : ms.from && D.currentWeek >= ms.from && D.currentWeek <= ms.to ? 'In progress' : 'Pending';
-          return `<tr><td class="c">${i + 1}</td><td>${esc(ms.name)}</td><td class="c">${weeksText(ms)}</td><td>${st}</td></tr>`;
+            : msOver(ms) ? '<span class="bad">Pending (overdue)</span>'
+            : (ms.start ? msOpen(ms) : ms.from && D.currentWeek >= ms.from && D.currentWeek <= ms.to) ? 'In progress' : 'Pending';
+          return `<tr><td class="c">${i + 1}</td><td>${esc(ms.name)}</td><td class="c">${ms.max ? esc(ms.max) : '—'}</td><td class="c">${esc(msDates(ms))}</td><td>${st}</td></tr>`;
         }).join('')}
       </tbody></table>
       ${g.remarks.length ? `<h3>General remarks</h3><table><tbody>${g.remarks.map((m) => `<tr><td style="width:12%">${fmtDate(m.at)}</td><td>${esc(m.text)}${m.score !== null && m.score !== undefined ? ` [${esc(m.score)}/${esc(m.outOf || 10)}]` : ''} – <em>${esc(facultyName(m.by))}</em></td></tr>`).join('')}</tbody></table>` : ''}
@@ -190,11 +192,11 @@
         <tr><th>Group</th><td>${esc(g.id)}</td><th>Project guide</th><td>${esc(guideOf(g))}</td></tr>
         <tr><th>Project title</th><td colspan="3">${esc(g.title)}</td></tr>
         <tr><th>GitHub</th><td>${esc(m.github || '—')}</td><th>Repository</th><td>${esc(g.repo ? g.repo.url : g.repoInput || '—')}</td></tr>
-        <tr><th>Total marks</th><td>${fmtNum(t.sum)} / ${maxTotal()} (${t.count} of ${cfg.totalWeeks} weeks marked)</td><th>Final marks</th><td><strong>${fmtNum(t.final)} / ${finalOutOf()}</strong></td></tr>
+        <tr><th>SLA marks</th><td>${t.count} of ${markMilestones().length} milestones marked</td><th>Total</th><td><strong>${fmtNum(t.final)} / ${finalOutOf()}</strong></td></tr>
       </tbody></table>
       <h3>Weekly individual progress</h3>
       ${individualTable(m, g)}
-      <h3>Weekly marks</h3>
+      <h3>SLA marks (one mark per milestone)</h3>
       ${marksTable([{ m }])}
       ${footer({ 'Project Guide': guideOf(g) })}</section>`;
   }
