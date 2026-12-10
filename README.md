@@ -89,8 +89,11 @@ Each faculty is assigned 4–5 groups in `config.json` and assesses the individu
 groups **every week** (out of `marksPerWeek`, default 10). Over 15 weeks that gives a total out of 150,
 which the dashboard also scales to `finalMarksOutOf` (default 50).
 
-**Your faculty dashboard** (*Faculty → your name*, bookmark it) shows a marksheet for each of your groups,
-the reports waiting for your remarks and any marking problems. Click **✎ Enter marks**, type each
+**Your faculty dashboard** (*My dashboard* after signing in, bookmark it) shows, from the top:
+**📥 Awaiting your review** (every submission from your groups you haven't reviewed yet, with a line of what
+the student wrote), any marking problems, **Submissions · week N** (pick a week: for each group, the group report
+and every student's individual task, or *Not submitted*), and a marksheet for each group. Click a submission to
+read it in full with its verified commits, then **✎ Review**. The **Review** page lists the same submissions with filters. Click **✎ Enter marks**, type each
 student's marks, and the dashboard copies a ready-made comment and opens the right GitHub issue — just paste
 and click *Comment*. The bot reacts 👍 when the marks are recorded (😕 if something needs fixing).
 

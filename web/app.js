@@ -1199,6 +1199,14 @@
     const problems = (S.ds.markIssues || []).filter((x) => ids.has(x.groupId) || String(x.by).toLowerCase() === f.key);
     const pd = pastDueWeeks();
     const suggestWeek = (g) => pd.find((w) => g.members.some((m) => !studentMarks(memberKey(m)).has(w))) || pd[pd.length - 1] || 1;
+    // Week picker for "Submissions · week N": every week up to the current one, or the latest week anything was submitted for.
+    const subs = canonical(S.ds.reports).filter((r) => ids.has(r.groupId) && r.week >= 1 && r.week <= cfg().totalWeeks);
+    const upto = Math.min(cfg().totalWeeks, Math.max(1, S.ds.currentWeek, ...subs.map((r) => r.week)));
+    const expected = s.groups.length + s.groups.reduce((a, g) => a + g.members.length, 0);
+    const wk = Math.min(upto, S.filters.facWeek || Math.max(1, S.ds.currentWeek));
+    const weekOpts = Array.from({ length: upto }, (_, i) => upto - i)
+      .map((w) => `<option value="${w}" ${w === wk ? 'selected' : ''}>Week ${w} · ${subs.filter((r) => r.week === w).length} of ${expected} submitted</option>`).join('');
+    S.facGroups = s.groups;
     return `<div class="page-head"><div><div class="eyebrow"><a href="#/faculty">Faculty</a> / ${esc(f.name)}</div>
       <h1 style="display:flex;gap:12px;align-items:center">${avatar(f.name)} ${esc(f.name)}</h1>
       <p>${f.placeholder ? '<span class="chip warn">GitHub username not set in config.json — marks from this faculty cannot be accepted yet</span>' : `GitHub <strong>${esc(f.github)}</strong> · `}Assessing ${plural(s.groups.length, 'group')}, ${plural(s.students, 'student')}.</p></div>
@@ -1209,20 +1217,60 @@
         <div class="kpi"><div class="label">Submissions awaiting review</div><div class="value">${s.awaiting}</div></div>
         <div class="kpi"><div class="label">Marking problems</div><div class="value">${problems.length}</div><div class="sub">${problems.length ? 'see below' : 'none'}</div></div>
       </section>
+      ${pending.length ? `<section class="card" style="border-top:4px solid var(--primary)"><div class="card-head"><h2>📥 Awaiting your review</h2><span class="muted small">${pending.length} · oldest first</span></div>
+        <div class="table-wrap"><table class="data"><tbody>${pending.slice(0, 40).map((r) => `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td class="nowrap">Week ${esc(r.week)}</td>
+          <td><strong>${r.type === 'weekly' ? '👥 Group report' : `👤 ${esc(r.studentName || r.author)}`}</strong><div class="small muted">${esc(subPreview(r, 110))}</div></td><td class="nowrap">${rel(r.createdAt)}</td><td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
+          <td class="nowrap">${reviewButton(r)} ${removeButton(r)}</td></tr>`).join('')}</tbody></table></div>${pending.length > 40 ? `<p class="small muted"><a href="#/review">See all in the review queue</a></p>` : ''}
+        <p class="small muted" style="margin:8px 0 0">Click a row to read the submission in full and check its commits.</p></section>` : ''}
+      ${problems.length ? `<section class="card"><div class="card-head"><h2>Marking problems</h2><span class="muted small">These marks were not recorded — fix the comment on GitHub (edit it) and they will be picked up.</span></div>${markIssuesList(problems)}</section>` : ''}
+      <section class="card"><div class="card-head"><h2>Submissions · week <span id="fac-wk">${wk}</span></h2>
+        <div class="week-pick"><label for="fac-week" class="small muted"><strong>Week</strong></label><select id="fac-week">${weekOpts}</select></div></div>
+        <p class="muted small" style="margin-top:-6px">What each of your groups handed in for the week: the group report and every student's individual task. Click a submission to read it in full, see its commits and review it.</p>
+        <div id="fac-subs">${facultyWeekHtml(s.groups, wk)}</div></section>
+      ${s.groups.map((g) => `<section class="card"><div class="card-head"><h2><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span></a> ${esc(g.title)} · marks</h2>
+          <div class="actions">${canAssessGroup(g) ? `<button class="btn primary sm" data-marks="${esc(g.id)}" data-week="${suggestWeek(g)}">✎ Enter marks · week ${suggestWeek(g)}</button>` : ''}</div></div>
+          <p class="muted small" style="margin-top:-6px">Click a week number to enter or change that week's marks. Out of ${maxWeek()} per week; total out of ${maxTotal()}, final scaled to ${finalOutOf()}.</p>
+          ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: canAssessGroup(g) ? g : null })}</section>`).join('') || `<div class="card empty"><h3>No assigned groups have registered yet</h3><p>Assigned group numbers: ${f.groups.map(esc).join(', ') || 'none'}</p></div>`}
       ${!f.placeholder ? `<section class="card"><div class="card-head"><h2>🔔 Email notifications</h2>
         <div class="actions"><a class="btn sm" href="https://github.com/settings/notifications" target="_blank" rel="noopener">Check my GitHub email settings ↗</a>
 </div></div>
         <p class="small" style="margin:0 0 6px">You are <strong>@mentioned</strong> automatically on every new submission from your groups, so GitHub emails <strong>${esc(f.github)}</strong> at the address on that GitHub account — no setup needed. Students are emailed when you review their work.</p>
-        <p class="small muted" style="margin:0">Not getting emails? In GitHub <em>Settings → Notifications</em>, make sure <em>Email</em> is ticked for “Participating, @mentions and custom”.</p></section>` : ''}
-      ${problems.length ? `<section class="card"><div class="card-head"><h2>Marking problems</h2><span class="muted small">These marks were not recorded — fix the comment on GitHub (edit it) and they will be picked up.</span></div>${markIssuesList(problems)}</section>` : ''}
-      ${s.groups.map((g) => `<section class="card"><div class="card-head"><h2><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span></a> ${esc(g.title)}</h2>
-          <div class="actions">${canAssessGroup(g) ? `<button class="btn primary sm" data-marks="${esc(g.id)}" data-week="${suggestWeek(g)}">✎ Enter marks · week ${suggestWeek(g)}</button>` : ''}</div></div>
-          <p class="muted small" style="margin-top:-6px">Click a week number to enter or change that week's marks. Out of ${maxWeek()} per week; total out of ${maxTotal()}, final scaled to ${finalOutOf()}.</p>
-          ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: canAssessGroup(g) ? g : null })}</section>`).join('') || `<div class="card empty"><h3>No assigned groups have registered yet</h3><p>Assigned group numbers: ${f.groups.map(esc).join(', ') || 'none'}</p></div>`}
-      <section class="card"><div class="card-head"><h2>Submissions awaiting your review</h2><span class="muted small">${pending.length}</span></div>
-        ${pending.length ? `<div class="table-wrap"><table class="data"><tbody>${pending.slice(0, 40).map((r) => `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td>Week ${esc(r.week)}</td>
-          <td>${r.type === 'weekly' ? 'Group report' : `Individual task — ${esc(r.studentName || r.author)}`}</td><td>${rel(r.createdAt)}</td><td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
-          <td class="nowrap">${reviewButton(r)} ${removeButton(r)}</td></tr>`).join('')}</tbody></table></div>${pending.length > 40 ? `<p class="small muted"><a href="#/review">See all in the review queue</a></p>` : ''}` : '<p class="muted">All caught up 🎉</p>'}</section>`;
+        <p class="small muted" style="margin:0">Not getting emails? In GitHub <em>Settings → Notifications</em>, make sure <em>Email</em> is ticked for “Participating, @mentions and custom”.</p></section>` : ''}`;
+  }
+
+  /** One line of what was written in a submission (activities or tasks completed), for lists. */
+  function subPreview(r, n = 160) {
+    const t = String(r.activities || '').split('\n').map((x) => x.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean).join(' · ');
+    return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+  }
+
+  /** What each group handed in for week w: the group report and every member's individual task. */
+  function facultyWeekHtml(groups, w) {
+    if (!groups.length) return '<p class="muted">No assigned groups have registered yet.</p>';
+    const notIn = Date.now() > dueMs(w) ? '<span class="chip bad">Not submitted</span>' : `<span class="chip">Not yet</span> <span class="muted small">due ${fmtDate(dueDate(w))}</span>`;
+    const row = (who, r) => `<tr><td>${who}</td>
+      <td>${r ? `<a href="${reportHref(r)}">${esc(subPreview(r) || 'Open the submission')}</a>${r.type === 'weekly' && r.milestone && !/^No /i.test(r.milestone) ? `<div class="small muted">Milestone: ${esc(r.milestone)}</div>` : ''}${r.type === 'individual' && (r.contribution || r.hours) ? `<div class="small muted">${[r.contribution ? `Module: ${esc(r.contribution)}` : '', r.hours ? `${esc(r.hours)} h` : ''].filter(Boolean).join(' · ')}</div>` : ''}` : notIn}</td>
+      <td class="nowrap">${r ? `${fmtDate(r.createdAt)}${r.late ? ' <span class="chip warn">Late</span>' : ''}` : ''}</td>
+      <td>${r ? `<div class="chips">${verChip(r)}${reviewChip(r)}</div>` : ''}</td>
+      <td class="nowrap">${r ? reviewButton(r) : ''}</td></tr>`;
+    return groups.map((g) => {
+      const gr = groupWeekly(g.id).get(w);
+      return `<div class="fac-week-group"><h3><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> ${esc(g.title)}</a></h3>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Who</th><th>What they submitted</th><th>Submitted</th><th>Checks · review</th><th></th></tr></thead><tbody>
+        ${row(`<strong>👥 Group report</strong>${gr ? `<div class="small muted">by ${esc(memberName(g, gr.author))}</div>` : ''}`, gr)}
+        ${g.members.map((m) => row(`👤 ${esc(m.name)}<div class="small muted">${esc(m.roll || m.github || '')}</div>`, studentWeekly(m.github).get(w))).join('')}
+        </tbody></table></div></div>`;
+    }).join('');
+  }
+
+  function wireFacWeek() {
+    const sel = $('#fac-week');
+    sel.onchange = () => {
+      const w = Number(sel.value);
+      S.filters.facWeek = w;
+      $('#fac-wk').textContent = w;
+      $('#fac-subs').innerHTML = facultyWeekHtml(S.facGroups || [], w);
+    };
   }
 
   function markIssuesList(list) {
@@ -2055,6 +2103,7 @@
     wire(top, parts);
     wireLogin();
     if ($('#me-week')) wireMe();
+    if ($('#fac-week')) wireFacWeek();
   }
 
   function wire(top, parts) {
