@@ -94,7 +94,7 @@ one mark per milestone (SLA factor), out of that factor's maximum, 50 in all:
 | M1 | Project Selection & Problem definition | 10 | 15 Dec – 24 Dec 2026 |
 | M2 | Literature survey and data collection/ Gathering | 05 | 28 Dec 2026 – 8 Jan 2027 |
 | M3 | Design / concept of project/ Working - Execution of Project | 15 | 11 Jan – 5 Feb 2027 |
-| M4 | Stage wise progress as per Action plan/milestone/ psychomotor motor skills acquired | 10 | 8 Feb – 5 Mar 2027 |
+| M4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 | 8 Feb – 5 Mar 2027 |
 | M5 | Quality Report Writing | 10 | 8 Mar – 25 Mar 2027 |
 
 Marking for a milestone opens on its start date; marks entered after its end date are still accepted (the

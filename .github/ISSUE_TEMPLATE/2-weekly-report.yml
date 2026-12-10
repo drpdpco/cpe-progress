@@ -20,7 +20,7 @@ body:
         | 1 | Project Selection & Problem definition | 10 | 15 Dec 2026 – 24 Dec 2026 |
         | 2 | Literature survey and data collection/ Gathering | 5 | 28 Dec 2026 – 8 Jan 2027 |
         | 3 | Design / concept of project/ Working - Execution of Project | 15 | 11 Jan 2027 – 5 Feb 2027 |
-        | 4 | Stage wise progress as per Action plan/milestone/ psychomotor motor skills acquired | 10 | 8 Feb 2027 – 5 Mar 2027 |
+        | 4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 | 8 Feb 2027 – 5 Mar 2027 |
         | 5 | Quality Report Writing | 10 | 8 Mar 2027 – 25 Mar 2027 |
   - type: input
     id: group
@@ -65,7 +65,7 @@ body:
         - "Project Selection & Problem definition (15 Dec – 24 Dec)"
         - "Literature survey and data collection/ Gathering (28 Dec – 8 Jan)"
         - "Design / concept of project/ Working - Execution of Project (11 Jan – 5 Feb)"
-        - "Stage wise progress as per Action plan/milestone/ psychomotor motor skills acquired (8 Feb – 5 Mar)"
+        - "Stage wise progress as per Action plan/milestone/ psychomotor skills acquired (8 Feb – 5 Mar)"
         - "Quality Report Writing (8 Mar – 25 Mar)"
     validations:
       required: true
