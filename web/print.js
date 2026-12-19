@@ -35,7 +35,11 @@
     if (w === cfg.totalWeeks && cfg.semesterEnd) end = Math.max(end, Date.parse(`${cfg.semesterEnd}T00:00:00Z`));
     return { start: new Date(s + 7 * (w - 1) * DAY).toISOString().slice(0, 10), end: new Date(end).toISOString().slice(0, 10) };
   }
-  const dueMs = (w) => Date.parse(`${weekRange(w).end}T23:59:59${cfg.timezone || 'Z'}`) + (cfg.graceDays || 0) * DAY;
+  /** Week w's deadline: the one the group's teacher or an admin set (D.deadlines), else the end of the week + grace days. */
+  const dueMs = (w, gid) => {
+    const set = gid && D.deadlines && D.deadlines[gid] && D.deadlines[gid][w];
+    return set ? Date.parse(`${set.date}T23:59:59${cfg.timezone || 'Z'}`) : Date.parse(`${weekRange(w).end}T23:59:59${cfg.timezone || 'Z'}`) + (cfg.graceDays || 0) * DAY;
+  };
   const genAt = () => Date.parse(D.generatedAt);
   const weeksShown = () => {
     const last = D.semesterComplete ? cfg.totalWeeks : Math.max(1, Math.min(cfg.totalWeeks, D.currentWeek || 1));
@@ -89,14 +93,14 @@
     return { sum: Math.round(sum * 100) / 100, final: Math.round((scaled() ? (sum / maxTotal()) * finalOutOf() : sum) * 10) / 10, count: marksOf(key).size };
   }
 
-  function status(r, w) {
+  function status(r, w, gid) {
     if (r) {
       const late = r.late ? '<br><span class="muted">(submitted late)</span>' : '';
       if (r.review && r.review.status === 'approved') return `Approved${late}`;
       if (r.review && r.review.status === 'revise') return `<span class="bad">Needs revision</span>${late}`;
       return `Submitted – awaiting review${late}`;
     }
-    return genAt() > dueMs(w) ? '<span class="bad">Not submitted</span>' : 'Due';
+    return genAt() > dueMs(w, gid) ? '<span class="bad">Not submitted</span>' : 'Due';
   }
   const commits = (r) => (r && r.commits.length ? r.commits.map((c) => `<span class="mono">${esc(c.short || c.input.slice(0, 7))}</span> ${
     c.status === 'verified' ? '<span class="ok">✓</span>' : c.status === 'not-found' ? '<span class="bad">✗ not found</span>' : '<span class="muted">?</span>'}`).join('<br>') : '—');
@@ -132,14 +136,14 @@
       }).join('')}</tbody></table>`;
   }
 
-  function individualTable(m) {
+  function individualTable(m, g) {
     const map = (m.github && idx.indiv.get(m.github.toLowerCase())) || new Map();
     return `<table><thead><tr><th class="c" style="width:4%">Week</th><th style="width:8%">Date</th><th style="width:27%">Tasks completed</th><th style="width:10%">Module</th>
       <th style="width:12%">Git Commit ID</th><th class="c" style="width:5%">Hours</th><th style="width:26%">Faculty remarks</th><th style="width:8%">Status</th></tr></thead><tbody>
       ${weeksShown().map((w) => {
         const r = map.get(w);
         return `<tr><td class="c">${w}</td><td>${r ? fmtDate(r.date || r.createdAt) : '—'}</td><td>${r ? lines(r.activities) : '—'}</td><td>${r ? esc(r.contribution || '—') : '—'}</td>
-          <td>${commits(r)}</td><td class="c">${r && r.hours ? esc(r.hours) : '—'}</td><td>${remarks(r)}</td><td>${status(r, w)}</td></tr>`;
+          <td>${commits(r)}</td><td class="c">${r && r.hours ? esc(r.hours) : '—'}</td><td>${remarks(r)}</td><td>${status(r, w, g && g.id)}</td></tr>`;
       }).join('')}</tbody></table>`;
   }
 
@@ -161,7 +165,7 @@
         ${weeksShown().map((w) => {
           const r = wk.get(w);
           const ms = r && r.milestone && !r.milestone.startsWith('No ') ? `${esc(r.milestone)}<br><em>Achieved</em>` : (r ? '—' : '—');
-          return `<tr><td class="c">${w}</td><td>${r ? fmtDate(r.date || r.createdAt) : '—'}</td><td>${r ? lines(r.activities) : '—'}</td><td>${ms}</td><td>${commits(r)}</td><td>${remarks(r)}</td><td>${status(r, w)}</td></tr>`;
+          return `<tr><td class="c">${w}</td><td>${r ? fmtDate(r.date || r.createdAt) : '—'}</td><td>${r ? lines(r.activities) : '—'}</td><td>${ms}</td><td>${commits(r)}</td><td>${remarks(r)}</td><td>${status(r, w, g && g.id)}</td></tr>`;
         }).join('')}
       </tbody></table>
 

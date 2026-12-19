@@ -218,6 +218,16 @@ mkComment(groups[1].reg, groups[6].fac, `/marks milestone 1\n${groups[1].members
 mkComment(groups[9].reg, groups[9].fac, `/marks milestone 2\n${groups[9].members[0].roll}: 4\n22CE999: 3`, startMs + 26 * DAY);
 mkComment(groups[4].reg, groups[4].fac, `/marks week 3\n${groups[4].members[0].roll}: 8`, startMs + 23 * DAY);
 
+// Deadlines: Prof. Kulkarni gave her groups 3 more days for week 6 and set week 10's deadline ahead of time;
+// one comment by another teacher has a date before the week starts (shown under marking problems).
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+const defaultDueMs = (w) => startMs + (7 * w - 1 + config.graceDays) * DAY;
+for (const g of groups.filter((x) => x.fac === 'kulkarni-demo')) {
+  mkComment(g.reg, g.fac, `/deadline week 6 ${isoDay(defaultDueMs(6) + 3 * DAY)}\nWeek 6 deadline extended by 3 days.`, startMs + 40 * DAY);
+  mkComment(g.reg, g.fac, `/deadline week 10 ${isoDay(defaultDueMs(10) - DAY)}\nWeek 10 deadline: one day earlier than usual.`, nowMs - 2 * DAY);
+}
+mkComment(groups[5].reg, groups[5].fac, `/deadline week 7 ${isoDay(startMs + 20 * DAY)}`, startMs + 44 * DAY);
+
 // Pass 1: build to learn verify hashes; then fabricate bot verification comments; pass 2: final.
 const repo = process.env.GITHUB_REPOSITORY || 'sample/capstone-progress';
 const first = core.buildDataset({ issues, comments, config, repo, now });

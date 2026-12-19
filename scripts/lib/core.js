@@ -450,7 +450,7 @@ function renderBotComment(report, group, v, config) {
       `Only \`${md(report.takenBy)}\` can change the group report, by editing #${report.takenIssue}.`]);
   }
   if (report.flags.includes('invalid-week')) rows.push(['Week', `${warn} "${md(report.week)}" is not between 1 and ${config.totalWeeks}`]);
-  else rows.push(['Week / due date', `${report.late ? warn : ok} Week ${report.week} · due ${report.dueDate} · ${report.late ? '**late**' : 'on time'}`]);
+  else rows.push(['Week / due date', `${report.late ? warn : ok} Week ${report.week} · due ${report.dueDate}${report.dueSet ? ' (deadline set by the teacher)' : ''} · ${report.late ? '**late**' : 'on time'}`]);
   rows.push(['Report date', report.date ? `${ok} ${report.date}` : `${warn} could not read "${md(report.rawDate)}"`]);
   if (!v.repo) rows.push(['Repository', `${warn} group has no valid repository URL`]);
   else if (v.repoStatus !== 'ok') rows.push(['Repository', `${warn} \`${md(v.repo)}\` is not accessible (private or missing) — commits cannot be verified`]);
@@ -549,7 +549,8 @@ function isMember(group, login) {
 function verifyHash(r, g) {
   const flags = r.flags.filter((f) => !['commit-invalid', 'duplicate'].includes(f)).sort().join(',');
   const key = [r.type, r.groupId, r.week, r.date, r.author, r.commitIds.join(','), g && g.repo ? g.repo.fullName.toLowerCase() : '', flags,
-    g && g.faculty ? g.faculty.github.toLowerCase() : '', ...(r.takenBy ? [r.takenBy.toLowerCase(), r.takenIssue] : [])].join('|');
+    g && g.faculty ? g.faculty.github.toLowerCase() : '', ...(r.takenBy ? [r.takenBy.toLowerCase(), r.takenIssue] : []),
+    ...(r.dueSet ? ['due', r.dueDate] : [])].join('|');
   return crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
 }
 
@@ -609,6 +610,10 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
   }
 
   const { marks, markIssues, reactions } = resolveMarks({ contexts, byIssue, groupMap, config, botLogin });
+  const dl = resolveDeadlines({ groups, byIssue, config, botLogin });
+  markIssues.push(...dl.problems);
+  reactions.push(...dl.reactions);
+  const deadlines = dl.deadlines;
 
   for (const r of reports) {
     const g = groupMap.get(r.groupId);
@@ -623,7 +628,13 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
     if (!g) r.flags.push('unknown-group');
     else if (!isMember(g, r.author)) r.flags.push('not-member');
     if (!(r.week >= 1 && r.week <= config.totalWeeks)) { r.flags.push('invalid-week'); r.dueDate = null; r.late = false; }
-    else { r.dueDate = weekDueDate(config, r.week); r.late = isLate(r.createdAt, r.dueDate, config.timezone); if (r.late) r.flags.push('late'); }
+    else {
+      const set = deadlines[r.groupId] && deadlines[r.groupId][r.week];
+      r.dueDate = set ? set.date : weekDueDate(config, r.week);
+      r.dueSet = !!set;
+      r.late = isLate(r.createdAt, r.dueDate, config.timezone);
+      if (r.late) r.flags.push('late');
+    }
     if (!r.date) r.flags.push('invalid-date');
     if (!r.commitIds.length) r.flags.push('no-commits');
   }
@@ -693,10 +704,70 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
     reports,
     marks,
     markIssues,
+    deadlines,
     rejected,
     studentList,
     _reactions: reactions,
   };
+}
+
+/**
+ * "/deadline week 3 2027-01-05" (one line per week; "/deadline week 3 reset" goes back to the default).
+ * Returns null when the comment has no /deadline line.
+ */
+function parseDeadlineCommands(body) {
+  const lines = String(body || '').replace(/\r\n/g, '\n').split('\n').filter((l) => /^[ \t]*\/deadlines?\b/i.test(l));
+  if (!lines.length) return null;
+  return lines.map((l) => {
+    const rest = l.replace(/^[ \t]*\/deadlines?\b/i, '').trim();
+    const m = rest.match(/^(?:week|wk|w)\s*[-:#]?\s*(\d+)\b\s*[:,=-]?\s*(.*)$/i);
+    if (!m) return { week: null, date: null, reset: false, raw: rest };
+    const v = m[2].trim();
+    const reset = /^(reset|default|clear|remove)$/i.test(v);
+    return { week: Number(m[1]), date: reset ? null : parseDate(v), reset, raw: v };
+  });
+}
+
+/**
+ * Week deadlines per group. The group's assessing teacher, an admin/coordinator or the repository owner
+ * posts "/deadline week N YYYY-MM-DD" on the group's registration issue; it applies to that week's group
+ * report and every member's individual task. The latest comment for a group/week wins. Without one, the
+ * deadline is the end of the week plus graceDays.
+ * Returns { deadlines: { G01: { 3: { date, by, at, url } } }, problems, reactions }.
+ */
+function resolveDeadlines({ groups, byIssue, config, botLogin = DEFAULT_BOT }) {
+  const found = [];
+  for (const g of groups) {
+    for (const c of byIssue.get(g.issue) || []) {
+      if (!c.user || c.user.login === botLogin || !isFaculty(c, config)) continue;
+      const cmds = parseDeadlineCommands(c.body);
+      if (cmds) found.push({ g, c, cmds });
+    }
+  }
+  found.sort((a, b) => Date.parse(a.c.created_at) - Date.parse(b.c.created_at) || (a.c.id || 0) - (b.c.id || 0));
+  const deadlines = {};
+  const problems = [];
+  const reactions = [];
+  for (const { g, c, cmds } of found) {
+    const errs = [];
+    const login = c.user.login;
+    if (!canAssess(c, g, config)) errs.push(`${login} is not the assessing faculty for ${g.id}${g.faculty ? ` (assigned: ${g.faculty.name})` : ''}`);
+    else {
+      for (const d of cmds) {
+        if (d.week === null) { errs.push(`could not read "/deadline ${String(d.raw).slice(0, 40)}" — write "/deadline week N YYYY-MM-DD"`); continue; }
+        if (!(d.week >= 1 && d.week <= config.totalWeeks)) { errs.push(`week ${d.week} is not between 1 and ${config.totalWeeks}`); continue; }
+        if (d.reset) { if (deadlines[g.id]) delete deadlines[g.id][d.week]; continue; }
+        if (!d.date) { errs.push(`week ${d.week}: could not read the date "${String(d.raw).slice(0, 30)}" — write it as YYYY-MM-DD, e.g. 2027-01-05`); continue; }
+        const start = weekRange(config, d.week).start;
+        if (d.date < start) { errs.push(`week ${d.week}: the deadline ${fmtDay(d.date)} is before the week starts (${fmtDay(start)})`); continue; }
+        (deadlines[g.id] || (deadlines[g.id] = {}))[d.week] = { date: d.date, by: login, at: c.created_at, url: c.html_url || null };
+      }
+    }
+    if (errs.length) problems.push({ issue: g.issue, issueUrl: g.url || null, groupId: g.id, by: login, at: c.created_at, url: c.html_url || null, problems: errs.map((e) => `deadline: ${e}`) });
+    if (c.id) reactions.push({ commentId: c.id, content: errs.length ? 'confused' : '+1', has: !!(c.reactions && c.reactions[errs.length ? 'confused' : '+1'] > 0) });
+  }
+  for (const k of Object.keys(deadlines)) if (!Object.keys(deadlines[k]).length) delete deadlines[k];
+  return { deadlines, problems, reactions };
 }
 
 const fmtDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -781,7 +852,7 @@ module.exports = {
   slug, parseIssueForm, renderFormBody, normalizeGroupId, parseMembers, parseCommits, parseDate, parseRepo,
   parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, weekDueDate, weekRange, isLate,
   currentWeek, encodeData, decodeData, findBotComment, isFaculty, extractRemarks, renderBotComment,
-  semesterComplete, milestoneList, milestoneMaxTotal, milestoneOption, weekOfDate, normalizeMilestone, parseDecision, parseRemoveCommand, findRemovals,
+  semesterComplete, milestoneList, milestoneMaxTotal, milestoneOption, weekOfDate, parseDeadlineCommands, resolveDeadlines, normalizeMilestone, parseDecision, parseRemoveCommand, findRemovals,
   facultyConfig, facultyForGroup, canAssess, memberKey, findMember, parseMarksCommand, resolveMarks,
   parseRegistration, parseReport, isMember, buildDataset, desiredLabels, groupComments,
   splitCsvLine, parseStudentList, applyStudentList,

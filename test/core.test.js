@@ -367,6 +367,50 @@ test('bot comment mentions the assessing teacher (real usernames only)', () => {
   assert.ok(!none.includes('Assessing teacher'));
 });
 
+test('deadlines: the group teacher or an admin sets a week deadline on the registration issue; lateness follows it', () => {
+  assert.deepEqual(core.parseDeadlineCommands('/deadline week 2 2027-01-20\nWeek 2 deadline: 20 Jan\n/deadline w3 reset\n/deadline week 4: 05-02-2027'), [
+    { week: 2, date: '2027-01-20', reset: false, raw: '2027-01-20' },
+    { week: 3, date: null, reset: true, raw: 'reset' },
+    { week: 4, date: '2027-02-05', reset: false, raw: '05-02-2027' },
+  ]);
+  assert.equal(core.parseDeadlineCommands('/remark Week 2 deadline is 20 Jan'), null);
+  const comments = [
+    cm(21, 1, 'fac-a', '/deadline week 1 2027-01-08\nWeek 1 deadline: 8 Jan 2027', '2027-01-08T00:00:00Z'), // G01 week 1: earlier than default
+    cm(22, 1, 'fac-b', '/deadline week 2 2027-01-25', '2027-01-08T01:00:00Z'), // not G01's teacher
+    cm(23, 2, 'coord', '/deadline week 2 2027-01-25', '2027-01-08T02:00:00Z'), // admin, G02
+    cm(24, 1, 'fac-a', '/deadline week 2 2027-01-02', '2027-01-08T03:00:00Z'), // before week 2 starts
+    cm(25, 1, 'fac-a', '/deadline week 3 31/02/2027', '2027-01-08T04:00:00Z'), // no such date
+    cm(26, 1, 'fac-a', '/deadline week 4 2027-02-01', '2027-01-08T05:00:00Z'),
+    cm(27, 1, 'fac-a', '/deadline week 4 reset', '2027-01-08T06:00:00Z'), // back to the default
+    cm(28, 3, 'fac-a', '/deadline week 5 2027-02-10', '2027-01-08T07:00:00Z'), // not on the registration issue: ignored
+    cm(29, 1, 'alice', '/deadline week 1 2027-03-01', '2027-01-08T08:00:00Z'), // students can't
+  ];
+  const ds = core.buildDataset({ issues: marksFixture(), comments, config: mcfg, repo: 'o/r' });
+  const slim = Object.fromEntries(Object.entries(ds.deadlines).map(([g, ws]) => [g, Object.fromEntries(Object.entries(ws).map(([w, d]) => [w, [d.date, d.by]]))]));
+  assert.deepEqual(slim, { G01: { 1: ['2027-01-08', 'fac-a'] }, G02: { 2: ['2027-01-25', 'coord'] } });
+  const by = Object.fromEntries(ds.reports.map((r) => [r.issue, r]));
+  assert.equal(by[3].dueDate, '2027-01-08'); // submitted 9 Jan: on time by default (12 Jan), late now
+  assert.equal(by[3].dueSet, true);
+  assert.equal(by[3].late, true);
+  assert.ok(by[3].flags.includes('late'));
+  assert.equal(by[4].dueDate, '2027-01-19'); // week 2, no deadline set for G01: end of week + 2 grace days
+  assert.equal(by[4].dueSet, false);
+  const probs = ds.markIssues.map((x) => x.problems.join('; '));
+  assert.equal(probs.length, 3);
+  assert.match(probs[0], /^deadline: fac-b is not the assessing faculty for G01/);
+  assert.match(probs[1], /week 2: the deadline 2 Jan 2027 is before the week starts \(11 Jan 2027\)/);
+  assert.match(probs[2], /week 3: could not read the date "31\/02\/2027"/);
+  assert.deepEqual(ds._reactions.map((r) => [r.commentId, r.content]),
+    [[21, '+1'], [22, 'confused'], [23, '+1'], [24, 'confused'], [25, 'confused'], [26, '+1'], [27, '+1']]);
+  // Without a set deadline the bot's check (and its hash) is unchanged; with one, the bot comment shows it.
+  const plain = core.buildDataset({ issues: marksFixture(), comments: [], config: mcfg, repo: 'o/r' });
+  const pby = Object.fromEntries(plain.reports.map((r) => [r.issue, r]));
+  assert.equal(pby[4].verifyHash, by[4].verifyHash);
+  assert.notEqual(pby[3].verifyHash, by[3].verifyHash);
+  const v = { repo: 't/p', repoStatus: 'ok', commits: [], activity: null, checkedAt: 'x' };
+  assert.match(core.renderBotComment(by[3], ds.groups[0], v, mcfg), /due 2027-01-08 \(deadline set by the teacher\) · \*\*late\*\*/);
+});
+
 test('/remove: only the assigned teacher, admins or owner; processed requests are skipped', () => {
   assert.deepEqual(core.parseRemoveCommand('/remove Duplicate submission'), { reason: 'Duplicate submission' });
   assert.deepEqual(core.parseRemoveCommand('/delete\nWrong group'), { reason: 'Wrong group' });

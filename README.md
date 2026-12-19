@@ -105,8 +105,8 @@ marksheet shows the milestone as not marked until then). Saving again replaces a
 *👥 Group submission* — the group's weekly report, one per group, sent by one member — or *👤 Individual submission* —
 one student's own weekly task, with a line of what was written), any marking problems, **Submissions · week N**
 (pick a week: for each group, its group submission and then every student's individual submission, or
-*Not submitted*), and **📝 Marks** for each group — not a submission, but where you give each student one mark per
-milestone. Click a submission to read it in full with its verified commits, then **✎ Review**. The **Review** page
+*Not submitted*), **📅 Deadlines** (see below) and **📝 Marks** for each group — not a submission, but where you give
+each student one mark per milestone. Click a submission to read it in full with its verified commits, then **✎ Review**. The **Review** page
 lists the same submissions with filters. Click **✎ Enter marks** (or a milestone in the marksheet), pick the
 milestone, type each student's marks (the dialog shows how many of that milestone's weeks each student submitted a
 task for) and **Save marks**: it is saved as a comment on the group's registration issue. The bot reacts 👍 when the
@@ -117,14 +117,23 @@ Commands you can also type directly as comments:
 | Command | Effect |
 |---|---|
 | <pre>/marks milestone 1<br>22CE001: 8<br>22CE002: 7.5</pre> | SLA marks for milestone 1–5, one line per student (roll number or GitHub username), out of that milestone's maximum. Post on the group's registration issue (any of the group's issues works), on or after the milestone's start date. The latest entry for a student/milestone wins. `/marks week N` is no longer used — the bot explains this with 😕. |
+| <pre>/deadline week 3 2027-01-05</pre> | Week 3's deadline for this group (its group report and every member's individual task). Post on the group's registration issue (assessing teacher or admin); the latest one wins. `/deadline week 3 reset` goes back to the default (end of week + `graceDays`). The dashboard's **📅 Deadlines** card writes this for several groups at once. |
 | `/approve` or `/revise` | Review decision (assessing teacher or coordinator only): *Approved* / *Needs revision*. The dashboard's **✎ Review** button writes this together with the remark. |
 | `/remark Good progress, add unit tests.` | Records a remark (multi-line allowed). Students are notified by GitHub. |
 | `/remove <reason>` | Removes a weekly or individual submission (assessing teacher or admin); the dashboard's **🗑 Remove** button writes this. The bot closes the issue as *not planned*, so it disappears from the dashboard, marksheet and PDFs; the student is emailed the reason and can submit again. Restore: an admin clicks **Reopen issue** on GitHub. |
 | `/score 8` or `/score 4/5` | Optional rating of the report; can go on the line after `/remark`. |
 | Close as **not planned** or add label `excluded` | Removes spam/duplicates from the dashboard. |
 
-**Who can do what:** marks are accepted only from the group's assigned faculty, a coordinator, or the
-repository owner. Remarks can be added by any configured faculty or coordinator. Students' `/marks` and
+**Deadlines.** Students never set deadlines. By default a week's group report and individual tasks are due at the
+end of the week plus `graceDays`. A teacher changes the deadline of any week for their own groups — an admin for any
+group — in **📅 Deadlines** (on the faculty dashboard; for admins also on the home page): pick the week, the date
+(the last day to submit) and the groups, then **Save deadline** (or **Back to default**). It is saved as a
+`/deadline week N YYYY-MM-DD` comment on each group's registration issue, so group members following the issue get
+an email. Students then see the new date on *My tasks*, and anything submitted after it is marked *Late* (reports
+already submitted are re-checked against the new deadline). The deadline can't be before the week starts.
+
+**Who can do what:** marks and deadlines are accepted only from the group's assigned faculty, a coordinator, or the
+repository owner. Remarks can be added by any configured faculty or coordinator. Students' `/marks`, `/deadline` and
 `/remark` comments are ignored.
 
 Other pages: **Marks** (consolidated marksheet for all students, filter by faculty/group, CSV export),
@@ -177,7 +186,7 @@ Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 | Key | Meaning |
 |---|---|
 | `semesterStart`, `semesterEnd` | First day of week 1 and the last day of the semester (`YYYY-MM-DD`). Each week is 7 days; the last week runs until `semesterEnd`. A week's report is due at the end of its last day + `graceDays`. |
-| `totalWeeks`, `graceDays`, `timezone` | Semester length, grace period, timezone used for deadlines. |
+| `totalWeeks`, `graceDays`, `timezone` | Semester length, grace period (the default deadline is the end of the week + `graceDays`; teachers can change any week's deadline for their groups in **📅 Deadlines**), timezone used for deadlines. |
 | `faculty` | The assessing faculty: `{ "github": "username", "name": "Prof. Name", "groups": ["G01", "G02", …] }`. Replace the `FACULTY_n_GITHUB` placeholders with real GitHub usernames. |
 | `admins` | GitHub usernames of the admins (project coordinator, HOD): Admin login, can review and mark **any** group. (`coordinators` is accepted as an older name.) |
 | `finalMarksOutOf` | Total SLA marks (50). If it differs from the sum of the milestones' `maxMarks`, the total is scaled to it. |
