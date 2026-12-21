@@ -855,7 +855,7 @@
         }).join('') || '<tr><td colspan="5" class="muted">No members listed in the registration.</td></tr>'}</tbody></table></div></section>
 
       <section class="card"><div class="card-head"><h2>SLA marks</h2>
-        <div class="actions no-print">${canAssessGroup(g) ? enterMarksButton(g) : (me() ? '' : '<button class="btn sm" data-signin="1">Faculty sign in to enter marks</button>')}</div></div>
+        <div class="actions no-print">${canAssessGroup(g) ? enterMarksButton(g) : ''}</div></div>
         <p class="muted small" style="margin-top:-6px">One mark per student for each milestone, out of the marks under its name, entered by ${g.faculty ? esc(g.faculty.name) + ' (or a coordinator)' : 'a coordinator — no faculty is assigned to this group yet'} from the milestone's start date. Click a milestone to enter or change its marks.</p>
         ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: canAssessGroup(g) ? g : null })}</section>
 
