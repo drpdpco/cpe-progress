@@ -129,6 +129,19 @@
     </form>
   </dialog>
 
+  <dialog id="ms-dialog" class="dialog wide">
+    <form method="dialog" id="ms-form">
+      <h3>🎯 Milestone descriptions</h3>
+      <p class="small">What students should submit for each milestone. Teachers see it in <strong>🎯 Milestones</strong> on their dashboard, students on <em>My tasks</em>. Write <strong>one point per line</strong>; leave a box empty for no description.</p>
+      <div id="ms-fields"></div>
+      <p class="muted small" style="margin:0">Saved in <code>config.json</code> in the tracker repository under your account (only the milestone lines change). Like the rest of the repository it is public. Teachers and students see it in about 3 minutes.</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="ms-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="ms-go">Save descriptions</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="signin-dialog" class="dialog">
     <form method="dialog" id="signin-form">
       <h3 id="signin-title">Faculty sign in</h3>
@@ -174,6 +187,7 @@
   </dialog>
 
   <script src="k6.js"></script>
+  <script src="config-edit.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

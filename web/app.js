@@ -1333,7 +1333,7 @@
       const d = ms.description || [];
       // Without a description teachers just see the dates and marks; the admin is told where to add it.
       const desc = d.length ? (d.length === 1 ? `<p>${esc(d[0])}</p>` : `<ul>${d.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`)
-        : role() === 'admin' ? '<p class="muted">Not added yet — add it as <code>"description"</code> for this milestone in config.json.</p>' : '';
+        : role() === 'admin' ? '<p class="muted">Not added yet — click <a href="#" data-edit-milestones>✎ Edit descriptions</a>.</p>' : '';
       const reported = groups.filter((g) => [...groupWeekly(g.id).values()].some((r) => r.milestone === ms.name)).length;
       const marked = members.filter((m) => studentMarks(memberKey(m)).has(ms.n)).length;
       const progress = !msOpen(ms) ? '' : stu ? stuProgress(ms) : groups.length
@@ -1343,7 +1343,7 @@
         <div class="small muted">${ms.start && ms.end ? `${fmtDate(ms.start)} – ${fmtDate(ms.end)}` : ''}${weeksLabel(ms) ? `${ms.start && ms.end ? ' · ' : ''}weeks ${esc(weeksLabel(ms).replace(/^W/, ''))}` : ''}</div>
         ${desc ? `<div class="ms-what"><div class="ms-what-label">${stu ? 'What to submit' : 'What students should submit'}</div>${desc}</div>` : ''}${progress}</div></li>`;
     }).join('');
-    return `<section class="card" id="milestones"><div class="card-head"><h2>🎯 Milestones · ${stu ? 'what to submit' : 'what students should submit'}</h2><span class="muted small">${plural(list.length, 'SLA milestone')}${maxTotal() ? ` · ${maxTotal()} marks in all` : ''}</span></div>
+    return `<section class="card" id="milestones"><div class="card-head"><h2>🎯 Milestones · ${stu ? 'what to submit' : 'what students should submit'}</h2><div class="actions"><span class="muted small">${plural(list.length, 'SLA milestone')}${maxTotal() ? ` · ${maxTotal()} marks in all` : ''}</span>${role() === 'admin' ? '<button class="btn sm" data-edit-milestones>✎ Edit descriptions</button>' : ''}</div></div>
       <p class="muted small" style="margin-top:-6px">${stu
     ? `What your teacher expects for each milestone and when. In each weekly <strong>👥 Group report</strong>, choose the milestone your group achieved that week; ${esc(groupFacultyName(stu.group))} gives each of you one mark per milestone (<strong>📝 My marks</strong> below).`
     : 'The same milestones students see, with the same descriptions: they pick the one they achieved in each weekly report, and you give each student one mark per milestone in <strong>📝 Marks</strong> below, any time from its start date.'}</p>
@@ -1693,7 +1693,48 @@
       ${r.entries.map((e) => `<tr><td>${esc(e.roll)}</td><td>${esc(e.name)}</td><td>${esc(e.enrolment) || '<span class="chip warn">missing</span>'}</td><td>${esc(e.seat) || '<span class="chip warn">missing</span>'}</td><td>${e.group ? `<span class="gid">${esc(e.group)}</span>` : '<span class="chip warn">none</span>'}</td></tr>`).join('')}
       </tbody></table></div>`;
   }
-  /** Creates or replaces a file in the tracker repository with the admin's sign-in key. */
+  /** Admin edits what students should submit for each milestone; saved in config.json (milestones[].description). */
+  function openMilestoneEditor() {
+    if (role() !== 'admin') { toast('Only the admin can edit the milestone descriptions.'); return; }
+    if (!window.ConfigEdit) { toast('Please reload the page and try again.'); return; }
+    const dlg = $('#ms-dialog');
+    const go = $('#ms-go');
+    const list = milestones();
+    $('#ms-fields').innerHTML = list.map((ms) => `<div class="field" style="margin:0">
+        <label for="ms-d-${ms.n}">M${ms.n} · ${esc(ms.name)} <span class="muted" style="font-weight:500">${[ms.max ? `${ms.max} marks` : '', ms.start && ms.end ? `${fmtDate(ms.start)} – ${fmtDate(ms.end)}` : ''].filter(Boolean).join(' · ')}</span></label>
+        <textarea id="ms-d-${ms.n}" rows="4" placeholder="One point per line">${esc((ms.description || []).join('\n'))}</textarea></div>`).join('');
+    $('#ms-cancel').onclick = () => dlg.close();
+    $('#ms-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const next = list.map((ms) => ({ name: ms.name, description: window.ConfigEdit.descriptionLines($(`#ms-d-${ms.n}`).value) }));
+      const changed = next.filter((x, i) => JSON.stringify(x.description) !== JSON.stringify(list[i].description || []));
+      if (!changed.length) { dlg.close(); toast('No changes.'); return; }
+      go.disabled = true;
+      go.textContent = 'Saving…';
+      try {
+        if (!me().demo) {
+          await saveRepoFile('config.json', (cur) => window.ConfigEdit.setMilestoneDescriptions(cur, next),
+            `Update the milestone descriptions (${changed.map((x) => `M${list[next.indexOf(x)].n}`).join(', ')})`);
+        }
+        // Show them right away; the next data.json (after the sync) carries the same text.
+        const apply = (arr) => (arr || []).forEach((ms, i) => { if (ms && typeof ms === 'object' && next[i]) ms.description = next[i].description; });
+        apply(S.ds.milestones);
+        apply(cfg().milestones);
+        toast(me().demo ? 'Demo mode — shown on this page only, nothing is saved.' : 'Milestone descriptions saved ✓ Teachers and students see them in about 3 minutes.');
+        if (!me().demo) watchForUpdate();
+        dlg.close();
+        const y = window.scrollY;
+        route();
+        window.scrollTo(0, y);
+      } catch (ex) { toast(ex.message); } finally { go.disabled = false; go.textContent = 'Save descriptions'; }
+    };
+    dlg.showModal();
+  }
+
+  /**
+   * Creates or replaces a file in the tracker repository with the admin's sign-in key.
+   * text may be a function: it gets the file's current text and returns the new text.
+   */
   async function saveRepoFile(path, text, message) {
     const u = me();
     if (!u) throw new Error('Please sign in first.');
@@ -1702,7 +1743,14 @@
     const expired = () => { auth.clear(); S.user = null; renderUserBox(); return new Error('Your sign-in key has expired or was deleted. Please sign in again.'); };
     const cur = await fetch(`${url}?ref=main&t=${Date.now()}`, { headers, cache: 'no-store' });
     if (cur.status === 401) throw expired();
-    const sha = cur.ok ? (await cur.json()).sha : undefined;
+    let sha;
+    if (typeof text === 'function') {
+      if (!cur.ok) throw new Error(`Could not read ${path} from GitHub (${cur.status}).`);
+      const j = await cur.json();
+      sha = j.sha;
+      const raw = atob(String(j.content || '').replace(/\s/g, ''));
+      text = text(new TextDecoder().decode(Uint8Array.from(raw, (c) => c.charCodeAt(0))));
+    } else sha = cur.ok ? (await cur.json()).sha : undefined;
     let bin = '';
     for (const b of new TextEncoder().encode(text)) bin += String.fromCharCode(b);
     const res = await fetch(url, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ message, content: btoa(bin), sha, branch: 'main' }) });
@@ -2117,6 +2165,7 @@
         <a class="btn sm" href="${esc(repo)}#starting-a-new-batch-next-academic-year" target="_blank" rel="noopener">📘 New batch checklist ↗</a>
         <a class="btn sm" href="#/guide">📗 Student guide (share with students)</a>
         <button class="btn sm" data-upload-students>⬆ Upload student list for K-6</button>
+        <button class="btn sm" data-edit-milestones>🎯 Milestone descriptions</button>
       </div></section>
       ${k6Card()}`;
   }
@@ -2366,6 +2415,8 @@
     if (kx) { e.preventDefault(); e.stopPropagation(); if (role() === 'admin') downloadK6(); return; }
     const up = e.target.closest('[data-upload-students]');
     if (up) { e.preventDefault(); e.stopPropagation(); openStudentsUpload(); return; }
+    const em = e.target.closest('[data-edit-milestones]');
+    if (em) { e.preventDefault(); e.stopPropagation(); openMilestoneEditor(); return; }
     const mk = e.target.closest('[data-marks]');
     if (mk) { e.preventDefault(); e.stopPropagation(); openMarks(mk.dataset.marks, mk.dataset.ms); }
   }, true);
