@@ -105,7 +105,8 @@ marksheet shows the milestone as not marked until then). Saving again replaces a
 *👥 Group submission* — the group's weekly report, one per group, sent by one member — or *👤 Individual submission* —
 one student's own weekly task, with a line of what was written), any marking problems, **Submissions · week N**
 (pick a week: for each group, its group submission and then every student's individual submission, or
-*Not submitted*), **📅 Deadlines** (see below) and **📝 Marks** for each group — not a submission, but where you give
+*Not submitted*), **🎯 Milestones** (each SLA milestone with what students should submit, its dates and marks, and
+how many of your groups reported it and have its marks), **📅 Deadlines** (see below) and **📝 Marks** for each group — not a submission, but where you give
 each student one mark per milestone. Click a submission to read it in full with its verified commits, then **✎ Review**. The **Review** page
 lists the same submissions with filters. Click **✎ Enter marks** (or a milestone in the marksheet), pick the
 milestone, type each student's marks (the dialog shows how many of that milestone's weeks each student submitted a
@@ -190,7 +191,7 @@ Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 | `faculty` | The assessing faculty: `{ "github": "username", "name": "Prof. Name", "groups": ["G01", "G02", …] }`. Replace the `FACULTY_n_GITHUB` placeholders with real GitHub usernames. |
 | `admins` | GitHub usernames of the admins (project coordinator, HOD): Admin login, can review and mark **any** group. (`coordinators` is accepted as an older name.) |
 | `finalMarksOutOf` | Total SLA marks (50). If it differs from the sum of the milestones' `maxMarks`, the total is scaled to it. |
-| `milestones` | The SLA milestones / assessment factors: `{ "name", "short", "maxMarks", "startDate", "endDate" }` (dates `YYYY-MM-DD`). Teachers give one mark per student per milestone, out of `maxMarks`, from `startDate`; after `endDate` an unmarked or unreported milestone shows as overdue. `short` is the column heading on the marksheet. The weekly report form lists them as "Name (15 Dec – 24 Dec)" — keep `.github/ISSUE_TEMPLATE/2-weekly-report.yml` in sync (a test checks it). |
+| `milestones` | The SLA milestones / assessment factors: `{ "name", "short", "maxMarks", "startDate", "endDate", "description" }` (dates `YYYY-MM-DD`). `description` is what students should submit for it — a list of points (`["…", "…"]`) or one text — shown to teachers in **🎯 Milestones** on their dashboard. Teachers give one mark per student per milestone, out of `maxMarks`, from `startDate`; after `endDate` an unmarked or unreported milestone shows as overdue. `short` is the column heading on the marksheet. The weekly report form lists them as "Name (15 Dec – 24 Dec)" — keep `.github/ISSUE_TEMPLATE/2-weekly-report.yml` in sync (a test checks it). |
 | `reportSignatures` | Signature lines printed at the bottom of PDF reports. |
 | `k6` | Format K-6 header: `institute` (code and name), `program`, `semester`, `subject`, `subjectTeacher`, `minimumMarks`. |
 | `institute`, `courseName`, `semester`, `academicYear` | Shown in the header. |

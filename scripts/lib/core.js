@@ -260,13 +260,23 @@ function weekOfDate(config, date) {
  */
 function milestoneList(config) {
   return (config.milestones || []).map((m, i) => {
-    if (typeof m === 'string') return { n: i + 1, name: m, short: m, max: 0, start: null, end: null, from: null, to: null, week: null };
+    if (typeof m === 'string') return { n: i + 1, name: m, short: m, max: 0, start: null, end: null, from: null, to: null, week: null, description: [] };
     const start = m.startDate || null;
     const end = m.endDate || null;
     const to = (end && weekOfDate(config, end)) || m.to || m.week || null;
     const from = (start && weekOfDate(config, start)) || m.from || to;
-    return { n: i + 1, name: m.name, short: m.short || m.name, max: Number(m.maxMarks) || 0, start, end, from, to, week: to };
+    return { n: i + 1, name: m.name, short: m.short || m.name, max: Number(m.maxMarks) || 0, start, end, from, to, week: to, description: milestoneDescription(m) };
   });
+}
+
+/**
+ * What students should submit for a milestone: config "description", either a list of points or text with
+ * one point per line (leading "-", "•" or "1." is dropped) → list of points.
+ */
+function milestoneDescription(m) {
+  const d = m && m.description;
+  const list = Array.isArray(d) ? d : String(d == null ? '' : d).split(/\r?\n/);
+  return list.map((x) => String(x == null ? '' : x).replace(/^\s*(?:[-*•]|\d{1,2}[.)])\s+/, '').trim()).filter(Boolean);
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -852,7 +862,7 @@ module.exports = {
   slug, parseIssueForm, renderFormBody, normalizeGroupId, parseMembers, parseCommits, parseDate, parseRepo,
   parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, weekDueDate, weekRange, isLate,
   currentWeek, encodeData, decodeData, findBotComment, isFaculty, extractRemarks, renderBotComment,
-  semesterComplete, milestoneList, milestoneMaxTotal, milestoneOption, weekOfDate, parseDeadlineCommands, resolveDeadlines, normalizeMilestone, parseDecision, parseRemoveCommand, findRemovals,
+  semesterComplete, milestoneList, milestoneMaxTotal, milestoneOption, milestoneDescription, weekOfDate, parseDeadlineCommands, resolveDeadlines, normalizeMilestone, parseDecision, parseRemoveCommand, findRemovals,
   facultyConfig, facultyForGroup, canAssess, memberKey, findMember, parseMarksCommand, resolveMarks,
   parseRegistration, parseReport, isMember, buildDataset, desiredLabels, groupComments,
   splitCsvLine, parseStudentList, applyStudentList,

@@ -427,3 +427,18 @@ table.data tr.subhead td { background: var(--surface-2); color: var(--text-2); f
 .dl-groups { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
 .dl-groups label.chk { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; cursor: pointer; margin: 0; }
 #deadlines table.data tr.cur td { background: var(--surface-2); }
+
+/* 🎯 Milestones card */
+.ms-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ms-item { display: flex; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.ms-item.now { border-color: var(--primary); box-shadow: inset 4px 0 0 var(--primary); }
+.ms-num { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: .85rem; background: var(--surface-2); color: var(--text-2); }
+.ms-item.now .ms-num { background: var(--primary); color: #fff; }
+.ms-body { flex: 1; min-width: 0; }
+.ms-title { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.ms-what { margin-top: 8px; }
+.ms-what-label { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+.ms-what ul { margin: 0; padding-left: 18px; }
+.ms-what li + li { margin-top: 2px; }
+.ms-what p { margin: 0; }
+.ms-prog { margin-top: 8px; }

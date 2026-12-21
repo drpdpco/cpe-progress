@@ -461,8 +461,9 @@
   const dueDate = (w, gid) => (customDue(w, gid) || {}).date || defaultDue(w);
   /** The SLA milestones (assessment factors) as computed by the sync — scripts/lib/core.js milestoneList. */
   const milestones = () => S.ds.milestones || (cfg().milestones || []).map((m, i) => (typeof m === 'string'
-    ? { n: i + 1, name: m, short: m, max: 0, start: null, end: null, from: null, to: null, week: null }
-    : { n: i + 1, name: m.name, short: m.short || m.name, max: Number(m.maxMarks) || 0, start: m.startDate || null, end: m.endDate || null, from: m.from || m.to || null, to: m.to || null, week: m.to || null }));
+    ? { n: i + 1, name: m, short: m, max: 0, start: null, end: null, from: null, to: null, week: null, description: [] }
+    : { n: i + 1, name: m.name, short: m.short || m.name, max: Number(m.maxMarks) || 0, start: m.startDate || null, end: m.endDate || null, from: m.from || m.to || null, to: m.to || null, week: m.to || null,
+      description: (Array.isArray(m.description) ? m.description : String(m.description || '').split('\n')).map((x) => String(x).replace(/^\s*(?:[-*•]|\d{1,2}[.)])\s+/, '').trim()).filter(Boolean) }));
   const weeksLabel = (ms) => (ms.from && ms.to ? (ms.from === ms.to ? `W${ms.to}` : `W${ms.from}–${ms.to}`) : '');
   const milestoneNames = () => milestones().map((m) => m.name);
   const dueMs = (w, gid) => Date.parse(`${dueDate(w, gid)}T23:59:59${cfg().timezone || 'Z'}`);
@@ -1258,6 +1259,7 @@
           <td class="nowrap">${reviewButton(r)} ${removeButton(r)}</td></tr>`; }).join('')}</tbody></table></div>${pending.length > 10 ? `<p class="small" style="margin:8px 0 0">Showing the 10 oldest. <a href="#/review">See all ${pending.length} on the Review page →</a></p>` : ''}
         <p class="small muted" style="margin:8px 0 0">Click a row to read the submission in full and check its commits.</p></section>` : ''}
       ${problems.length ? `<section class="card"><div class="card-head"><h2>Marking problems</h2><span class="muted small">These marks or deadlines were not recorded — fix the comment on GitHub (edit it) and they will be picked up.</span></div>${markIssuesList(problems)}</section>` : ''}
+      ${milestonesCard(s.groups, { mine: !!me() && me().login.toLowerCase() === String(f.github || '').toLowerCase() })}
       <section class="card"><div class="card-head"><h2>Submissions · week <span id="fac-wk">${wk}</span></h2>
         <div class="week-pick"><label for="fac-week" class="small muted"><strong>Week</strong></label><select id="fac-week">${weekOpts}</select></div></div>
         <p class="muted small" style="margin-top:-6px">Everything each of your groups handed in for the chosen week, reviewed or not: first the group's <strong>👥 Group submission</strong>, then each student's <strong>👤 Individual submission</strong>. Click one to read it in full, see its commits and review it.</p>
@@ -1301,6 +1303,41 @@
         ${g.members.map((m) => row(`${esc(m.name)}<div class="small muted">${esc(m.roll || m.github || '')}</div>`, studentWeekly(m.github).get(w), g)).join('')}
         </tbody></table></div></div>`;
     }).join('');
+  }
+
+  // -------------------------------------------------------- milestones ---
+  /**
+   * "🎯 Milestones": the SLA milestones students work to — the same list they pick from in the weekly report —
+   * with what they should submit for each (config.json milestones[].description), dates, marks and, for the
+   * given groups, how many reported it achieved and how many students have its marks.
+   */
+  function milestonesCard(groups, { mine = false } = {}) {
+    const list = milestones();
+    if (!list.length) return '';
+    const members = groups.flatMap((g) => g.members);
+    const cur = list.find((ms) => ms.start && msOpen(ms) && !msOver(ms));
+    const whose = mine ? 'Your groups' : 'These groups';
+    const items = list.map((ms) => {
+      const now = !!cur && cur.n === ms.n;
+      const state = !msOpen(ms) ? `<span class="chip">Starts ${fmtDate(ms.start)}</span>`
+        : now ? `<span class="chip blue">Now · until ${fmtDate(ms.end)}</span>`
+          : msOver(ms) ? '<span class="chip">Window over · marks still accepted</span>' : '';
+      const d = ms.description || [];
+      // Without a description teachers just see the dates and marks; the admin is told where to add it.
+      const desc = d.length ? (d.length === 1 ? `<p>${esc(d[0])}</p>` : `<ul>${d.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`)
+        : role() === 'admin' ? '<p class="muted">Not added yet — add it as <code>"description"</code> for this milestone in config.json.</p>' : '';
+      const reported = groups.filter((g) => [...groupWeekly(g.id).values()].some((r) => r.milestone === ms.name)).length;
+      const marked = members.filter((m) => studentMarks(memberKey(m)).has(ms.n)).length;
+      const progress = groups.length && msOpen(ms)
+        ? `<div class="small muted ms-prog">${whose}: <strong>${reported} of ${groups.length}</strong> reported it achieved${ms.max ? ` · marks given to <strong>${marked} of ${members.length}</strong> students` : ''}</div>` : '';
+      return `<li class="ms-item${now ? ' now' : ''}"><div class="ms-num">M${ms.n}</div><div class="ms-body">
+        <div class="ms-title"><strong>${esc(ms.name)}</strong>${ms.max ? ` <span class="chip">${ms.max} marks</span>` : ''} ${state}</div>
+        <div class="small muted">${ms.start && ms.end ? `${fmtDate(ms.start)} – ${fmtDate(ms.end)}` : ''}${weeksLabel(ms) ? `${ms.start && ms.end ? ' · ' : ''}weeks ${esc(weeksLabel(ms).replace(/^W/, ''))}` : ''}</div>
+        ${desc ? `<div class="ms-what"><div class="ms-what-label">What students should submit</div>${desc}</div>` : ''}${progress}</div></li>`;
+    }).join('');
+    return `<section class="card" id="milestones"><div class="card-head"><h2>🎯 Milestones · what students should submit</h2><span class="muted small">${plural(list.length, 'SLA milestone')}${maxTotal() ? ` · ${maxTotal()} marks in all` : ''}</span></div>
+      <p class="muted small" style="margin-top:-6px">The same milestones students see: they pick the one they achieved in each weekly report, and you give each student one mark per milestone in <strong>📝 Marks</strong> below, any time from its start date.</p>
+      <ol class="ms-list">${items}</ol></section>`;
   }
 
   // --------------------------------------------------------- deadlines ---

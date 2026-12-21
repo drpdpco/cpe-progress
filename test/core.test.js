@@ -292,9 +292,9 @@ test('semester end stretches the last week; completion and milestones', () => {
   assert.equal(core.semesterComplete(c, new Date('2027-04-02T18:00:00Z')), false);
   assert.equal(core.semesterComplete(c, new Date('2027-04-03T00:00:00Z')), true);
   const none = { max: 0, start: null, end: null };
-  assert.deepEqual(core.milestoneList(c), [{ n: 1, name: 'A', short: 'A', ...none, from: null, to: null, week: null }, { n: 2, name: 'B', short: 'B', ...none, from: 4, to: 4, week: 4 }]);
+  assert.deepEqual(core.milestoneList(c), [{ n: 1, name: 'A', short: 'A', ...none, from: null, to: null, week: null, description: [] }, { n: 2, name: 'B', short: 'B', ...none, from: 4, to: 4, week: 4, description: [] }]);
   assert.deepEqual(core.milestoneList({ milestones: [{ name: 'Testing & bug fixing', from: 11, to: 13 }] }),
-    [{ n: 1, name: 'Testing & bug fixing', short: 'Testing & bug fixing', ...none, from: 11, to: 13, week: 13 }]);
+    [{ n: 1, name: 'Testing & bug fixing', short: 'Testing & bug fixing', ...none, from: 11, to: 13, week: 13, description: [] }]);
   assert.equal(core.weekOfDate(c, '2026-12-21'), 1);
   assert.equal(core.weekOfDate(c, '2026-12-22'), 2);
   assert.equal(core.weekOfDate(c, '2027-04-30'), 15);
@@ -365,6 +365,14 @@ test('bot comment mentions the assessing teacher (real usernames only)', () => {
   assert.match(body, /\| Assessing teacher \| @prof-a \(Prof A\) — please review \|/);
   const none = core.renderBotComment(r, { id: 'G01', title: 'P', faculty: { github: 'FACULTY_2_GITHUB', name: 'X' } }, v, config);
   assert.ok(!none.includes('Assessing teacher'));
+});
+
+test('milestone descriptions: a list or text with one point per line', () => {
+  assert.deepEqual(core.milestoneDescription({ description: ['Problem statement', ' ', 'Approved project title '] }), ['Problem statement', 'Approved project title']);
+  assert.deepEqual(core.milestoneDescription({ description: '- Problem statement\n• Objectives\n2. Scope\nPlain line' }), ['Problem statement', 'Objectives', 'Scope', 'Plain line']);
+  assert.deepEqual(core.milestoneDescription({ name: 'X' }), []);
+  const list = core.milestoneList({ ...mcfg, milestones: [{ ...mcfg.milestones[0], description: 'One paragraph about what to submit.' }, mcfg.milestones[1]] });
+  assert.deepEqual(list.map((m) => m.description), [['One paragraph about what to submit.'], []]);
 });
 
 test('deadlines: the group teacher or an admin sets a week deadline on the registration issue; lateness follows it', () => {
