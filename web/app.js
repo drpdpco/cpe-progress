@@ -1157,7 +1157,7 @@
         ${step('B3', 'Check you are signed in to GitHub as yourself', `<p>Open ${ext('https://github.com', 'github.com')} and look at the picture at the top right. If it is someone else's account: click it → <strong>Sign out</strong>, then sign in with your own.</p><p class="callout warn small">Your report is saved under <strong>whichever GitHub account is signed in</strong> in the browser — not the username you type in the tracker.</p>`)}
         ${step('B4', 'Sign in to the tracker', '<p>On the <a href="#/">first page</a> choose <strong>Group</strong>, select your group number, type your GitHub username → <strong>Enter</strong>. You land on <strong>My tasks</strong>.</p>')}
         ${step('B5', 'Submit your individual task — every student', '<p>On <em>My tasks</em>, choose the week, open the <strong>👤 My individual task</strong> tab, fill in what you did, your module, the commit IDs and hours → <strong>Submit my task on GitHub</strong>. GitHub opens with everything filled in: check it and click <strong>Create</strong>.</p>')}
-        ${step('B6', 'Group report — one member', '<p>Once a week for the whole group, by one member (usually the group leader): on <em>My tasks</em>, open the <strong>👥 Group report</strong> tab, fill in the activities completed, the milestone reached and the commit IDs → submit the same way.</p><p>Once it is in, the tab shows <strong>🔒 Locked</strong> for the other members: they can read it but not submit another one for that week. Only the member who submitted it can change it, by editing it (B7).</p>')}
+        ${step('B6', 'Group report — one member', '<p>Once a week for the whole group, by one member (usually the group leader): on <em>My tasks</em>, open the <strong>👥 Group report</strong> tab, fill in the activities completed, the milestone reached (<strong>🎯 Milestones</strong> on <em>My tasks</em> says what each one asks for) and the commit IDs → submit the same way.</p><p>Once it is in, the tab shows <strong>🔒 Locked</strong> for the other members: they can read it but not submit another one for that week. Only the member who submitted it can change it, by editing it (B7).</p>')}
         ${step('B7', 'Check the bot’s reply', '<p>Within about 2 minutes a bot comments on your report: ✅ everything is fine, or ⚠️ with what to fix (for example, a commit ID that was not found).</p><p>To fix something, open your report on GitHub → <strong>•••</strong> (top right of your report) → <strong>Edit</strong> → correct it → <strong>Update comment</strong>. Don\'t submit a new report.</p>')}
         ${step('B8', 'Read your teacher’s review', '<p>Your teacher marks the report <strong>Approved</strong> or <strong>Needs revision</strong> and adds remarks and marks. GitHub emails you. If it needs revision, edit your report as in B7.</p>')}
       </ol></section>
@@ -1308,35 +1308,45 @@
   // -------------------------------------------------------- milestones ---
   /**
    * "🎯 Milestones": the SLA milestones students work to — the same list they pick from in the weekly report —
-   * with what they should submit for each (config.json milestones[].description), dates, marks and, for the
-   * given groups, how many reported it achieved and how many students have its marks.
+   * with what they should submit for each (config.json milestones[].description), dates and marks.
+   * Teachers (groups): how many of the groups reported each one achieved and how many students have its marks.
+   * A student (student: { key, group }): the weeks their group reported it achieved and their own mark.
    */
-  function milestonesCard(groups, { mine = false } = {}) {
+  function milestonesCard(groups, { mine = false, student: stu = null } = {}) {
     const list = milestones();
     if (!list.length) return '';
     const members = groups.flatMap((g) => g.members);
     const cur = list.find((ms) => ms.start && msOpen(ms) && !msOver(ms));
     const whose = mine ? 'Your groups' : 'These groups';
+    const stuProgress = (ms) => {
+      const wks = [...groupWeekly(stu.group.id).values()].filter((r) => r.milestone === ms.name).map((r) => r.week).sort((a, b) => a - b);
+      const mk = studentMarks(stu.key).get(ms.n);
+      const rep = wks.length ? `Your group reported it achieved in week ${wks.join(', ')}` : 'Your group has not reported it achieved yet';
+      const mark = ms.max ? (mk ? ` · your mark <strong>${fmtNum(mk.value)} / ${ms.max}</strong>` : ' · not marked yet') : '';
+      return `<div class="small muted ms-prog">${rep}${mark}</div>`;
+    };
     const items = list.map((ms) => {
       const now = !!cur && cur.n === ms.n;
       const state = !msOpen(ms) ? `<span class="chip">Starts ${fmtDate(ms.start)}</span>`
         : now ? `<span class="chip blue">Now · until ${fmtDate(ms.end)}</span>`
-          : msOver(ms) ? '<span class="chip">Window over · marks still accepted</span>' : '';
+          : msOver(ms) ? `<span class="chip">Window over${stu ? '' : ' · marks still accepted'}</span>` : '';
       const d = ms.description || [];
       // Without a description teachers just see the dates and marks; the admin is told where to add it.
       const desc = d.length ? (d.length === 1 ? `<p>${esc(d[0])}</p>` : `<ul>${d.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`)
         : role() === 'admin' ? '<p class="muted">Not added yet — add it as <code>"description"</code> for this milestone in config.json.</p>' : '';
       const reported = groups.filter((g) => [...groupWeekly(g.id).values()].some((r) => r.milestone === ms.name)).length;
       const marked = members.filter((m) => studentMarks(memberKey(m)).has(ms.n)).length;
-      const progress = groups.length && msOpen(ms)
+      const progress = !msOpen(ms) ? '' : stu ? stuProgress(ms) : groups.length
         ? `<div class="small muted ms-prog">${whose}: <strong>${reported} of ${groups.length}</strong> reported it achieved${ms.max ? ` · marks given to <strong>${marked} of ${members.length}</strong> students` : ''}</div>` : '';
       return `<li class="ms-item${now ? ' now' : ''}"><div class="ms-num">M${ms.n}</div><div class="ms-body">
         <div class="ms-title"><strong>${esc(ms.name)}</strong>${ms.max ? ` <span class="chip">${ms.max} marks</span>` : ''} ${state}</div>
         <div class="small muted">${ms.start && ms.end ? `${fmtDate(ms.start)} – ${fmtDate(ms.end)}` : ''}${weeksLabel(ms) ? `${ms.start && ms.end ? ' · ' : ''}weeks ${esc(weeksLabel(ms).replace(/^W/, ''))}` : ''}</div>
-        ${desc ? `<div class="ms-what"><div class="ms-what-label">What students should submit</div>${desc}</div>` : ''}${progress}</div></li>`;
+        ${desc ? `<div class="ms-what"><div class="ms-what-label">${stu ? 'What to submit' : 'What students should submit'}</div>${desc}</div>` : ''}${progress}</div></li>`;
     }).join('');
-    return `<section class="card" id="milestones"><div class="card-head"><h2>🎯 Milestones · what students should submit</h2><span class="muted small">${plural(list.length, 'SLA milestone')}${maxTotal() ? ` · ${maxTotal()} marks in all` : ''}</span></div>
-      <p class="muted small" style="margin-top:-6px">The same milestones students see: they pick the one they achieved in each weekly report, and you give each student one mark per milestone in <strong>📝 Marks</strong> below, any time from its start date.</p>
+    return `<section class="card" id="milestones"><div class="card-head"><h2>🎯 Milestones · ${stu ? 'what to submit' : 'what students should submit'}</h2><span class="muted small">${plural(list.length, 'SLA milestone')}${maxTotal() ? ` · ${maxTotal()} marks in all` : ''}</span></div>
+      <p class="muted small" style="margin-top:-6px">${stu
+    ? `What your teacher expects for each milestone and when. In each weekly <strong>👥 Group report</strong>, choose the milestone your group achieved that week; ${esc(groupFacultyName(stu.group))} gives each of you one mark per milestone (<strong>📝 My marks</strong> below).`
+    : 'The same milestones students see, with the same descriptions: they pick the one they achieved in each weekly report, and you give each student one mark per milestone in <strong>📝 Marks</strong> below, any time from its start date.'}</p>
       <ol class="ms-list">${items}</ol></section>`;
   }
 
@@ -1874,6 +1884,7 @@
               <td>${r ? reviewChip(r) : '—'}</td><td class="small">${r && r.remarks.length ? esc(r.remarks.slice(-1)[0].text || '') : '—'}</td></tr>`;
           }).join('')}</tbody></table></div></section>
       </div>
+      ${milestonesCard([g], { student: st })}
       ${myMarksCard(st.key, g)}`;
   }
 
