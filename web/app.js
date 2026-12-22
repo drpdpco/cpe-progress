@@ -111,6 +111,8 @@
   }
   /** 'admin' | 'faculty' | 'student' | null */
   const role = () => (me() ? (isCoordinator() ? 'admin' : 'faculty') : student() ? 'student' : null);
+  /** Remarks shown to the signed-in user: a teacher sees only their own; the admin and students see them all. */
+  const seeRemarks = (list) => { const l = list || []; if (role() !== 'faculty') return l; const who = me().login.toLowerCase(); return l.filter((m) => String(m.by || '').toLowerCase() === who); };
   /** Groups the signed-in user may see: admin → all, faculty → their assigned groups, student → own group. */
   function inScope(gid) {
     const r = role();
@@ -497,7 +499,7 @@
   const groupWeekly = (gid) => S.idx.weekly.get(gid) || new Map();
   const studentWeekly = (login) => (login ? S.idx.indiv.get(login.toLowerCase()) : null) || new Map();
   const canonical = (list) => list.filter((r) => !r.duplicate);
-  const lastScore = (r) => { const s = [...r.remarks].reverse().find((m) => m.score !== null && m.score !== undefined); return s ? s : null; };
+  const lastScore = (r) => { const s = [...seeRemarks(r.remarks)].reverse().find((m) => m.score !== null && m.score !== undefined); return s ? s : null; };
   function avgScore(reports) {
     const xs = reports.map(lastScore).filter(Boolean).map((s) => (s.score * 10) / (s.outOf || 10));
     return xs.length ? (xs.reduce((a, b) => a + b, 0) / xs.length) : null;
@@ -530,8 +532,8 @@
     return `<div class="strip">${weeks().map((w) => {
       const r = map.get(w);
       const st = weekStatus(r, w, gid);
-      const tip = `${label} · Week ${w}\n${STATUS[st].label}${r ? `\nSubmitted ${fmtDate(r.createdAt)}` : `\nDue ${fmtDate(dueDate(w, gid))}`}${r && r.remarks.length ? '\nFaculty remark added' : ''}`;
-      return `<div class="wk">${cell(st, tip, r ? reportHref(r) : null, r && r.remarks.length)}<span>W${w}</span></div>`;
+      const tip = `${label} · Week ${w}\n${STATUS[st].label}${r ? `\nSubmitted ${fmtDate(r.createdAt)}` : `\nDue ${fmtDate(dueDate(w, gid))}`}${r && seeRemarks(r.remarks).length ? '\nFaculty remark added' : ''}`;
+      return `<div class="wk">${cell(st, tip, r ? reportHref(r) : null, r && seeRemarks(r.remarks).length)}<span>W${w}</span></div>`;
     }).join('')}</div>`;
   }
 
@@ -601,7 +603,7 @@
         <div class="chips">
           ${r.late ? '<span class="chip warn">! Late</span>' : (r.dueDate ? '<span class="chip ok">✓ On time</span>' : '')}
           ${verChip(r)}
-          ${reviewChip(r)}${r.remarks.length ? `<span class="chip violet">✎ ${plural(r.remarks.length, 'remark')}</span>` : ''}
+          ${reviewChip(r)}${seeRemarks(r.remarks).length ? `<span class="chip violet">✎ ${plural(seeRemarks(r.remarks).length, 'remark')}</span>` : ''}
           ${flagChips(r, ['late', 'commit-invalid', 'no-commits'])}
         </div>
       </div>
@@ -616,7 +618,7 @@
             ${r.activityCount !== null && r.activityCount !== undefined ? `<p class="small muted" style="margin:8px 0 0">${r.activityCount >= 100 ? '100+' : esc(r.activityCount)} ${isW ? 'commits in the group repository' : 'commits by this student'} during the 7 days up to the report date.</p>` : ''}
           </section>
           <section><h4>Teacher review</h4>${r.review ? `<p class="small" style="margin:0 0 6px">${reviewChip(r)} by <strong>${esc(facultyName(r.review.by))}</strong> on ${fmtDate(r.review.at)}</p>` : '<p class="muted small" style="margin:0 0 6px">Not reviewed yet.</p>'}
-            ${remarksHtml(r.remarks, '')}</section>
+            ${remarksHtml(seeRemarks(r.remarks), '')}</section>
         </div>
       </div>
       <div class="report-foot">
@@ -742,14 +744,14 @@
           ${weeks().map((w) => {
             const r = m.get(w);
             const st = weekStatus(r, w, g.id);
-            const tip = `${g.id} · Week ${w}\n${STATUS[st].label}${r ? `\n${r.milestone && !r.milestone.startsWith('No ') ? r.milestone + '\n' : ''}${r.remarks.length ? 'Faculty remark added' : 'Awaiting remark'}` : ''}`;
-            return `<td>${cell(st, tip, r ? reportHref(r) : null, r && r.remarks.length)}</td>`;
+            const tip = `${g.id} · Week ${w}\n${STATUS[st].label}${r ? `\n${r.milestone && !r.milestone.startsWith('No ') ? r.milestone + '\n' : ''}${seeRemarks(r.remarks).length ? 'Faculty remark added' : 'Awaiting remark'}` : ''}`;
+            return `<td>${cell(st, tip, r ? reportHref(r) : null, r && seeRemarks(r.remarks).length)}</td>`;
           }).join('')}
           <td class="sum">${done}/${due}</td></tr>`;
       }).join('')}</tbody></table></div></section>`;
 
     const recent = canon.slice(0, 8);
-    const remarks = canon.flatMap((r) => r.remarks.map((m) => ({ m, r }))).concat(ds.groups.flatMap((g) => g.remarks.map((m) => ({ m, g }))))
+    const remarks = canon.flatMap((r) => seeRemarks(r.remarks).map((m) => ({ m, r }))).concat(ds.groups.flatMap((g) => seeRemarks(g.remarks).map((m) => ({ m, g }))))
       .sort((a, b) => Date.parse(b.m.at) - Date.parse(a.m.at)).slice(0, 7);
     html += `<div class="grid cols-2 section">
       <section class="card"><div class="card-head"><h2>Latest submissions</h2><a class="small" href="#/review?tab=all">View all</a></div>
@@ -775,7 +777,7 @@
       dueDone: pd.filter((w) => m.get(w)).length,
       due: pd.length,
       late: reports.filter((r) => r.late).length,
-      reviewed: reports.filter((r) => r.remarks.length).length,
+      reviewed: reports.filter((r) => seeRemarks(r.remarks).length).length,
       latestMilestone: latestMilestone ? latestMilestone.milestone : null,
       milestonesDone: new Set(reports.map((r) => r.milestone).filter((x) => milestoneNames().includes(x))).size,
       last: reports.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] || null,
@@ -835,7 +837,7 @@
     const indiv = all.filter((r) => r.type === 'individual').sort((a, b) => (b.week - a.week) || (Date.parse(b.createdAt) - Date.parse(a.createdAt)));
     const doneMilestones = new Map();
     for (const r of canonical(weekly)) if (milestoneNames().includes(r.milestone) && (!doneMilestones.has(r.milestone) || r.week < doneMilestones.get(r.milestone))) doneMilestones.set(r.milestone, r.week);
-    const allRemarks = [...g.remarks.map((m) => ({ m, label: 'Group registration' })), ...canonical(all).flatMap((r) => r.remarks.map((m) => ({ m, r, label: `Week ${r.week} · ${r.type === 'weekly' ? 'group report' : r.studentName || r.author}` })))]
+    const allRemarks = [...seeRemarks(g.remarks).map((m) => ({ m, label: 'Group registration' })), ...canonical(all).flatMap((r) => seeRemarks(r.remarks).map((m) => ({ m, r, label: `Week ${r.week} · ${r.type === 'weekly' ? 'group report' : r.studentName || r.author}` })))]
       .sort((a, b) => Date.parse(b.m.at) - Date.parse(a.m.at));
     const regUrl = safeUrl(g.url);
 
@@ -883,13 +885,13 @@
         <div class="tabs no-print" role="tablist">
           <button class="active" data-tab="weekly">Weekly group reports <span class="count">${weekly.length}</span></button>
           <button data-tab="indiv">Individual reports <span class="count">${indiv.length}</span></button>
-          <button data-tab="remarks">All faculty remarks <span class="count">${allRemarks.length}</span></button>
+          <button data-tab="remarks">${role() === 'faculty' ? 'My remarks' : 'All faculty remarks'} <span class="count">${allRemarks.length}</span></button>
         </div>
         <div class="tab-panel" data-panel="weekly">${weekly.map((r) => reportCard(r, { showGroup: false })).join('') || '<div class="card empty">No weekly reports yet.</div>'}</div>
         <div class="tab-panel" data-panel="indiv" hidden>${indiv.map((r) => reportCard(r, { showGroup: false })).join('') || '<div class="card empty">No individual reports yet.</div>'}</div>
         <div class="tab-panel" data-panel="remarks" hidden><div class="card">${allRemarks.length ? `<ul class="feed">${allRemarks.map(({ m, r, label }) => `<li>${avatar(m.by, 'sm')}<div class="txt">
           <strong>${esc(facultyName(m.by))}</strong> · ${r ? `<a href="${reportHref(r)}">${esc(label)}</a>` : esc(label)} ${m.score !== null && m.score !== undefined ? `<span class="chip violet">${esc(m.score)}/${esc(m.outOf || 10)}</span>` : ''}
-          <div class="prose small">${mdLite(m.text)}</div></div><time>${fmtDate(m.at)}</time></li>`).join('')}</ul>` : '<p class="empty">No remarks yet.</p>'}</div></div>
+          <div class="prose small">${mdLite(m.text)}</div></div><time>${fmtDate(m.at)}</time></li>`).join('')}</ul>` : `<p class="empty">${role() === 'faculty' ? 'You have not added remarks to this group yet.' : 'No remarks yet.'}</p>`}</div></div>
       </div>`;
   }
 
@@ -1009,7 +1011,7 @@
         <td>${r.type === 'weekly' ? 'Group report' : esc(r.studentName || r.author)}<div class="muted small">by ${esc(r.author)}</div></td>
         <td class="nowrap">${fmtDate(r.createdAt)}<div class="muted small">${rel(r.createdAt)}</div></td>
         <td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
-        <td>${reviewChip(r)}${r.remarks.length ? ` <span class="chip violet">${r.remarks.length}</span>` : ''}</td>
+        <td>${reviewChip(r)}${seeRemarks(r.remarks).length ? ` <span class="chip violet">${seeRemarks(r.remarks).length}</span>` : ''}</td>
         <td class="nowrap">${reviewButton(r)} ${removeButton(r)}</td></tr>`).join('')}
       </tbody></table></div></div>` : `<div class="card empty"><h3>Nothing here 🎉</h3><p>No reports in this list for the selected filters.</p></div>`;
   }
@@ -2280,7 +2282,7 @@
       ['Student name', (r) => r.studentName || ''], ['Roll no.', (r) => r.roll || ''], ['Milestone achieved', (r) => r.milestone || ''],
       ['Activities / tasks completed', (r) => r.activities], ['Git commit IDs', (r) => r.commits.map((c) => c.sha).join(' ')],
       ['Commit verification', (r) => r.verification], ['Timeliness', (r) => (r.late ? 'Late' : 'On time')], ['Hours', (r) => r.hours ?? ''],
-      ['Flags', (r) => r.flags.join(', ')], ['Faculty remarks', (r) => r.remarks.map((m) => `${facultyName(m.by)} (${m.at.slice(0, 10)}): ${m.text}`).join(' || ')],
+      ['Flags', (r) => r.flags.join(', ')], ['Faculty remarks', (r) => seeRemarks(r.remarks).map((m) => `${facultyName(m.by)} (${m.at.slice(0, 10)}): ${m.text}`).join(' || ')],
       ['Latest score', (r) => { const s = lastScore(r); return s ? `${s.score}/${s.outOf || 10}` : ''; }], ['GitHub issue', (r) => r.url || ''],
     ];
     const cellv = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };

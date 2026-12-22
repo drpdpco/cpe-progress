@@ -111,7 +111,22 @@
   }
   const commits = (r) => (r && r.commits.length ? r.commits.map((c) => `<span class="mono">${esc(c.short || c.input.slice(0, 7))}</span> ${
     c.status === 'verified' ? '<span class="ok">✓</span>' : c.status === 'not-found' ? '<span class="bad">✗ not found</span>' : '<span class="muted">?</span>'}`).join('<br>') : '—');
-  const remarks = (r) => (r && r.remarks.length ? r.remarks.map((m) => `<div class="remark">${esc(m.text || '')}${m.score !== null && m.score !== undefined ? ` [${esc(m.score)}/${esc(m.outOf || 10)}]` : ''} – <em>${esc(facultyName(m.by))}</em></div>`).join('') : '—');
+  /**
+   * Like the dashboard (seeRemarks in app.js): a teacher signed in to the dashboard sees only their own remarks;
+   * the admin, students and the PDF generator (not signed in) see them all.
+   */
+  function teacherLogin() {
+    let a = null;
+    try { const k = DEMO ? 'cpe-auth-demo' : 'cpe-auth'; a = JSON.parse(sessionStorage.getItem(k) || localStorage.getItem(k) || 'null'); } catch { a = null; }
+    const l = a && a.login ? String(a.login).toLowerCase() : '';
+    if (!l) return null;
+    const admins = [String(D.repo || '').split('/')[0], ...(cfg.admins || []), ...(cfg.coordinators || []), ...(cfg.faculty || []).filter((f) => typeof f === 'string')].map((x) => String(x).toLowerCase());
+    const isFaculty = (cfg.faculty || []).some((f) => typeof f === 'object' && String(f.github).toLowerCase() === l);
+    if (admins.includes(l) && a.as !== 'faculty') return null;
+    return isFaculty ? l : null;
+  }
+  const seeRemarks = (list) => { const t = teacherLogin(); return t ? (list || []).filter((m) => String(m.by || '').toLowerCase() === t) : list || []; };
+  const remarks = (r) => (r && seeRemarks(r.remarks).length ? seeRemarks(r.remarks).map((m) => `<div class="remark">${esc(m.text || '')}${m.score !== null && m.score !== undefined ? ` [${esc(m.score)}/${esc(m.outOf || 10)}]` : ''} – <em>${esc(facultyName(m.by))}</em></div>`).join('') : '—');
 
   function header(title) {
     const kind = D.semesterComplete
@@ -191,7 +206,7 @@
           return `<tr><td class="c">${i + 1}</td><td>${esc(ms.name)}</td><td class="c">${ms.max ? esc(ms.max) : '—'}</td><td class="c">${esc(msDates(ms))}${ms.end ? `<br>Assessment: ${esc(fmtDate(ms.end))}` : ''}</td><td>${st}</td></tr>`;
         }).join('')}
       </tbody></table>
-      ${g.remarks.length ? `<h3>General remarks</h3><table><tbody>${g.remarks.map((m) => `<tr><td style="width:12%">${fmtDate(m.at)}</td><td>${esc(m.text)}${m.score !== null && m.score !== undefined ? ` [${esc(m.score)}/${esc(m.outOf || 10)}]` : ''} – <em>${esc(facultyName(m.by))}</em></td></tr>`).join('')}</tbody></table>` : ''}
+      ${seeRemarks(g.remarks).length ? `<h3>General remarks</h3><table><tbody>${seeRemarks(g.remarks).map((m) => `<tr><td style="width:12%">${fmtDate(m.at)}</td><td>${esc(m.text)}${m.score !== null && m.score !== undefined ? ` [${esc(m.score)}/${esc(m.outOf || 10)}]` : ''} – <em>${esc(facultyName(m.by))}</em></td></tr>`).join('')}</tbody></table>` : ''}
       ${footer({ 'Project Guide': guideOf(g) })}</section>`;
   }
 

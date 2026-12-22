@@ -143,7 +143,10 @@ just a gap before the next set week. **↺** puts a week back to automatic. It i
 `config.json`; a teacher's own deadline for their groups (above) still wins for that group.
 
 **Who can do what:** marks and deadlines are accepted only from the group's assigned faculty, a coordinator, or the
-repository owner. Remarks can be added by any configured faculty or coordinator. Students' `/marks`, `/deadline` and
+repository owner. Remarks can be added by any configured faculty or coordinator. On the dashboard (and in a
+printed report opened from it) a teacher sees only their own remarks, under *My remarks*; the admin sees everyone's
+(*All faculty remarks*), and students see the remarks on their own reports. They are still comments on the GitHub
+issues, so anyone who opens an issue on GitHub sees them all. Students' `/marks`, `/deadline` and
 `/remark` comments are ignored.
 
 Other pages: **Marks** (consolidated marksheet for all students, filter by faculty/group, CSV export),
