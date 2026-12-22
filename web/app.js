@@ -367,6 +367,11 @@
   /** Option text in the weekly report's "Milestone achieved" list — must match .github/ISSUE_TEMPLATE/2-weekly-report.yml. */
   const milestoneOption = (ms) => (ms.start && ms.end ? `${ms.name} (${msDates(ms)})` : `${ms.name}${ms.from ? ` (weeks ${ms.from}–${ms.to})` : ''}`);
   const msLabel = (ms) => `M${ms.n} · ${ms.short || ms.name}`;
+  /** Teachers assess a milestone on its last day (its end date). */
+  const msAssess = (ms) => ms.end || null;
+  /** "today" / "tomorrow" / "in 5 days" for an ISO date, counted in the semester's timezone. */
+  const whenText = (iso) => { const t = window.Schedule ? window.Schedule.today(cfg().timezone) : new Date().toISOString().slice(0, 10); const d = Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${t}T00:00:00Z`)) / DAY); return d < 0 ? `${plural(-d, 'day')} ago` : d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`; };
+  const msWeeks = (ms) => (ms.from && ms.to ? (ms.from === ms.to ? `week ${ms.to}` : `weeks ${ms.from}–${ms.to}`) : '');
   /** Milestone to offer first when entering marks: the earliest open one with a student still unmarked, else the latest open one. */
   function suggestMilestone(g) {
     const open = markMilestones().filter(msOpen);
@@ -405,7 +410,7 @@
     const cols = mss.length + 2 + (scaled() ? 1 : 0);
     const head = mss.map((ms) => {
       const label = `${esc(msLabel(ms))}<span class="ms-sub">/${ms.max} · ${esc(msDates(ms))}</span>`;
-      const tip = `Milestone ${ms.n}: ${ms.name}\nOut of ${ms.max} · marking ${msDates(ms)}${msOpen(ms) ? '' : ' (not open yet)'}`;
+      const tip = `Milestone ${ms.n}: ${ms.name}\nOut of ${ms.max} · ${msDates(ms)}${msAssess(ms) ? ` · assessment on ${fmtDate(msAssess(ms))}` : ''}${msOpen(ms) ? '' : ' (not open yet)'}`;
       const inner = editableGroup && msOpen(ms) ? `<button class="wkbtn" data-marks="${esc(editableGroup.id)}" data-ms="${ms.n}" title="${esc(`Enter marks for ${msLabel(ms)}`)}">${label}</button>` : label;
       return `<th class="ms${msOpen(ms) && !msOver(ms) ? ' cur' : ''}" data-tip="${esc(tip)}">${inner}</th>`;
     }).join('');
@@ -1343,7 +1348,7 @@
     const items = list.map((ms) => {
       const now = !!cur && cur.n === ms.n;
       const state = !msOpen(ms) ? `<span class="chip">Starts ${fmtDate(ms.start)}</span>`
-        : now ? `<span class="chip blue">Now · until ${fmtDate(ms.end)}</span>`
+        : now ? '<span class="chip blue">Now</span>'
           : msOver(ms) ? `<span class="chip">Window over${stu ? '' : ' · marks still accepted'}</span>` : '';
       const d = ms.description || [];
       // Without a description teachers just see the dates and marks; the admin is told where to add it.
@@ -1355,13 +1360,14 @@
         ? `<div class="small muted ms-prog">${whose}: <strong>${reported} of ${groups.length}</strong> reported it achieved${ms.max ? ` · marks given to <strong>${marked} of ${members.length}</strong> students` : ''}</div>` : '';
       return `<li class="ms-item${now ? ' now' : ''}"><div class="ms-num">M${ms.n}</div><div class="ms-body">
         <div class="ms-title"><strong>${esc(ms.name)}</strong>${ms.max ? ` <span class="chip">${ms.max} marks</span>` : ''} ${state}</div>
-        <div class="small muted">${ms.start && ms.end ? `${fmtDate(ms.start)} – ${fmtDate(ms.end)}` : ''}${weeksLabel(ms) ? `${ms.start && ms.end ? ' · ' : ''}weeks ${esc(weeksLabel(ms).replace(/^W/, ''))}` : ''}</div>
+        <div class="small muted">${[ms.start && ms.end ? `${fmtDate(ms.start)} – ${fmtDate(ms.end)}` : '', msWeeks(ms)].filter(Boolean).join(' · ')}</div>
+        ${msAssess(ms) ? `<div class="ms-assess${now ? ' now' : ''}">📝 Assessment on <strong>${fmtDate(msAssess(ms))}</strong>${now ? ` <span class="muted">· ${esc(whenText(msAssess(ms)))}</span>` : ''}</div>` : ''}
         ${desc ? `<div class="ms-what"><div class="ms-what-label">${stu ? 'What to submit' : 'What students should submit'}</div>${desc}</div>` : ''}${progress}</div></li>`;
     }).join('');
     return `<section class="card" id="milestones"><div class="card-head"><h2>🎯 Milestones · ${stu ? 'what to submit' : 'what students should submit'}</h2><div class="actions"><span class="muted small">${plural(list.length, 'SLA milestone')}${maxTotal() ? ` · ${maxTotal()} marks in all` : ''}</span>${role() === 'admin' ? '<button class="btn sm" data-edit-milestones>✎ Edit descriptions</button>' : ''}</div></div>
       <p class="muted small" style="margin-top:-6px">${stu
-    ? `What your teacher expects for each milestone and when. In each weekly <strong>👥 Group report</strong>, choose the milestone your group achieved that week; ${esc(groupFacultyName(stu.group))} gives each of you one mark per milestone (<strong>📝 My marks</strong> below).`
-    : 'The same milestones students see, with the same descriptions: they pick the one they achieved in each weekly report, and you give each student one mark per milestone in <strong>📝 Marks</strong> below, any time from its start date.'}</p>
+    ? `What your teacher expects for each milestone and when. In each weekly <strong>👥 Group report</strong>, choose the milestone your group achieved that week; ${esc(groupFacultyName(stu.group))} assesses each milestone on its <strong>📝 assessment date</strong> and gives each of you one mark for it (<strong>📝 My marks</strong> below).`
+    : 'The same milestones students see, with the same descriptions: they pick the one they achieved in each weekly report, and you assess each milestone on its <strong>📝 assessment date</strong>, giving each student one mark for it in <strong>📝 Marks</strong> below (marking opens on its start date).'}</p>
       <ol class="ms-list">${items}</ol></section>`;
   }
 
@@ -1540,7 +1546,7 @@
     const dlg = $('#marks-dialog');
     const sel = $('#marks-ms');
     const pick = open.find((ms) => ms.n === Number(n)) || open.find((ms) => ms.n === suggestMilestone(g)) || open[open.length - 1];
-    sel.innerHTML = open.map((ms) => `<option value="${ms.n}" ${ms === pick ? 'selected' : ''}>${esc(msLabel(ms))} · out of ${ms.max} · ${esc(msDates(ms))}</option>`).join('');
+    sel.innerHTML = open.map((ms) => `<option value="${ms.n}" ${ms === pick ? 'selected' : ''}>${esc(msLabel(ms))} · out of ${ms.max} · ${esc(msDates(ms))}${msAssess(ms) ? ` · assessment ${esc(fmtDay(msAssess(ms)))}` : ''}</option>`).join('');
     $('#marks-title').textContent = `Enter marks · ${g.id}`;
     const cur = () => open.find((ms) => ms.n === Number(sel.value));
     const fill = () => {
@@ -2032,13 +2038,13 @@
     const map = studentMarks(key);
     const t = marksTotal(key);
     return `<section class="card"><div class="card-head"><h2>📝 My marks (SLA)</h2><span class="muted small">Given by ${esc(groupFacultyName(g))}, one mark per milestone</span></div>
-      <div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>Milestone (SLA factor)</th><th>Marking window</th><th class="num">Marks</th></tr></thead><tbody>
+      <div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>Milestone (SLA factor)</th><th>Schedule</th><th>Assessment</th><th class="num">Marks</th></tr></thead><tbody>
       ${markMilestones().map((ms) => {
         const mk = map.get(ms.n);
         const state = mk ? `<strong>${fmtNum(mk.value)}</strong> / ${ms.max}` : msOver(ms) ? `<span class="muted">not marked yet · </span>/ ${ms.max}` : msOpen(ms) ? `<span class="chip blue">marking now</span> / ${ms.max}` : `<span class="muted">— / ${ms.max}</span>`;
-        return `<tr><td>M${ms.n}</td><td>${esc(ms.name)}</td><td class="nowrap">${esc(msDates(ms))}</td><td class="num nowrap">${state}</td></tr>`;
+        return `<tr><td>M${ms.n}</td><td>${esc(ms.name)}</td><td class="nowrap">${esc(msDates(ms))}${msWeeks(ms) ? ` <span class="muted small">· ${esc(msWeeks(ms))}</span>` : ''}</td><td class="nowrap">${msAssess(ms) ? fmtDate(msAssess(ms)) : '—'}</td><td class="num nowrap">${state}</td></tr>`;
       }).join('')}
-      <tr class="subhead"><td></td><td><strong>Total</strong></td><td></td><td class="num"><strong>${fmtNum(t.final)}</strong> / ${finalOutOf()}</td></tr></tbody></table></div></section>`;
+      <tr class="subhead"><td></td><td><strong>Total</strong></td><td></td><td></td><td class="num"><strong>${fmtNum(t.final)}</strong> / ${finalOutOf()}</td></tr></tbody></table></div></section>`;
   }
 
   /** Group report of the selected week, submitted by another member: read-only for this student. */

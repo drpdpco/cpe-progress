@@ -13,15 +13,15 @@ body:
 
         **Project milestones (SLA assessment factors)**
 
-        Your teacher gives each student one mark per milestone, out of the marks shown, during or after its schedule.
+        Your teacher gives each student one mark per milestone, out of the marks shown, on its assessment date (the last day of its schedule).
 
-        | # | Milestone | Marks | Schedule |
-        |---|---|---|---|
-        | 1 | Project Selection & Problem definition | 10 | 15 Dec 2026 – 24 Dec 2026 |
-        | 2 | Literature survey and data collection/ Gathering | 5 | 28 Dec 2026 – 8 Jan 2027 |
-        | 3 | Design / concept of project/ Working - Execution of Project | 15 | 11 Jan 2027 – 5 Feb 2027 |
-        | 4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 | 8 Feb 2027 – 5 Mar 2027 |
-        | 5 | Quality Report Writing | 10 | 8 Mar 2027 – 25 Mar 2027 |
+        | # | Milestone | Marks | Schedule | Assessment |
+        |---|---|---|---|---|
+        | 1 | Project Selection & Problem definition | 10 | 15 Dec 2026 – 23 Dec 2026 (week 1) | 23 Dec 2026 |
+        | 2 | Literature survey and data collection/ Gathering | 5 | 24 Dec 2026 – 13 Jan 2027 (weeks 2–4) | 13 Jan 2027 |
+        | 3 | Design / concept of project/ Working - Execution of Project | 15 | 14 Jan 2027 – 10 Feb 2027 (weeks 5–8) | 10 Feb 2027 |
+        | 4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 | 11 Feb 2027 – 13 Mar 2027 (weeks 9–12) | 13 Mar 2027 |
+        | 5 | Quality Report Writing | 10 | 15 Mar 2027 – 31 Mar 2027 (weeks 13–15) | 31 Mar 2027 |
   - type: input
     id: group
     attributes:
@@ -62,11 +62,11 @@ body:
       description: Pick the milestone your group completed this week (its schedule in brackets).
       options:
         - No new milestone this week
-        - "Project Selection & Problem definition (15 Dec – 24 Dec)"
-        - "Literature survey and data collection/ Gathering (28 Dec – 8 Jan)"
-        - "Design / concept of project/ Working - Execution of Project (11 Jan – 5 Feb)"
-        - "Stage wise progress as per Action plan/milestone/ psychomotor skills acquired (8 Feb – 5 Mar)"
-        - "Quality Report Writing (8 Mar – 25 Mar)"
+        - "Project Selection & Problem definition (15 Dec – 23 Dec)"
+        - "Literature survey and data collection/ Gathering (24 Dec – 13 Jan)"
+        - "Design / concept of project/ Working - Execution of Project (14 Jan – 10 Feb)"
+        - "Stage wise progress as per Action plan/milestone/ psychomotor skills acquired (11 Feb – 13 Mar)"
+        - "Quality Report Writing (15 Mar – 31 Mar)"
     validations:
       required: true
   - type: textarea

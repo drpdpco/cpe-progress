@@ -304,8 +304,8 @@ test('config.json: the five SLA factors are the milestones, 50 marks in all, sch
   const real = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.json'), 'utf8'));
   const list = core.milestoneList(real);
   assert.deepEqual(list.map((m) => [m.max, m.start, m.end, m.from, m.to]), [
-    [10, '2026-12-15', '2026-12-24', 1, 2], [5, '2026-12-28', '2027-01-08', 2, 4], [15, '2027-01-11', '2027-02-05', 4, 8],
-    [10, '2027-02-08', '2027-03-05', 8, 12], [10, '2027-03-08', '2027-03-25', 12, 15]]);
+    [10, '2026-12-15', '2026-12-23', 1, 1], [5, '2026-12-24', '2027-01-13', 2, 4], [15, '2027-01-14', '2027-02-10', 5, 8],
+    [10, '2027-02-11', '2027-03-13', 9, 12], [10, '2027-03-15', '2027-03-31', 13, 15]]);
   assert.equal(core.milestoneMaxTotal(real), 50);
   assert.equal(real.finalMarksOutOf, 50);
   // The weekly report form lists exactly these milestones, in the same words the dashboard uses.
@@ -313,7 +313,7 @@ test('config.json: the five SLA factors are the milestones, 50 marks in all, sch
   const block = yml.slice(yml.indexOf('id: milestone\n'), yml.indexOf('validations:', yml.indexOf('id: milestone\n')));
   const options = [...block.matchAll(/^ {8}- "?(.*?)"?$/gm)].map((m) => m[1]);
   assert.deepEqual(options, ['No new milestone this week', ...list.map(core.milestoneOption)]);
-  assert.equal(core.milestoneOption(list[4]), 'Quality Report Writing (8 Mar – 25 Mar)');
+  assert.equal(core.milestoneOption(list[4]), 'Quality Report Writing (15 Mar – 31 Mar)');
   assert.deepEqual(options.slice(1).map(core.normalizeMilestone), list.map((m) => m.name));
 });
 

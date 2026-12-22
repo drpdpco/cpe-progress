@@ -89,15 +89,17 @@ Each faculty is assigned 4–5 groups in `config.json`. Weekly submissions are *
 revision, with remarks) but carry no marks. **Marks follow the CPE syllabus SLA assessment**: each student gets
 one mark per milestone (SLA factor), out of that factor's maximum, 50 in all:
 
-| # | Milestone (SLA factor) | Max | Marks are entered |
-|---|---|---|---|
-| M1 | Project Selection & Problem definition | 10 | 15 Dec – 24 Dec 2026 |
-| M2 | Literature survey and data collection/ Gathering | 05 | 28 Dec 2026 – 8 Jan 2027 |
-| M3 | Design / concept of project/ Working - Execution of Project | 15 | 11 Jan – 5 Feb 2027 |
-| M4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 | 8 Feb – 5 Mar 2027 |
-| M5 | Quality Report Writing | 10 | 8 Mar – 25 Mar 2027 |
+| # | Milestone (SLA factor) | Max | Schedule | Assessment |
+|---|---|---|---|---|
+| M1 | Project Selection & Problem definition | 10 | 15 Dec – 23 Dec 2026 (week 1) | 23 Dec 2026 |
+| M2 | Literature survey and data collection/ Gathering | 05 | 24 Dec 2026 – 13 Jan 2027 (weeks 2–4) | 13 Jan 2027 |
+| M3 | Design / concept of project/ Working - Execution of Project | 15 | 14 Jan – 10 Feb 2027 (weeks 5–8) | 10 Feb 2027 |
+| M4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 | 11 Feb – 13 Mar 2027 (weeks 9–12) | 13 Mar 2027 |
+| M5 | Quality Report Writing | 10 | 15 Mar – 31 Mar 2027 (weeks 13–15) | 31 Mar 2027 |
 
-Marking for a milestone opens on its start date; marks entered after its end date are still accepted (the
+Teachers **assess each milestone on its end date** (23 Dec, 13 Jan, 10 Feb, 13 Mar, 31 Mar). Teachers and students
+see it as **📝 Assessment on …** on the **🎯 Milestones** card (*My dashboard* / *My tasks*), in *📝 My marks* and in
+the printed report. Marking for a milestone opens on its start date; marks entered after its end date are still accepted (the
 marksheet shows the milestone as not marked until then). Saving again replaces a student's earlier mark.
 
 **Your faculty dashboard** (*My dashboard* after signing in, bookmark it) shows, from the top:

@@ -437,6 +437,8 @@ table.data tr.subhead td { background: var(--surface-2); color: var(--text-2); f
 .ms-body { flex: 1; min-width: 0; }
 .ms-title { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
 .ms-what { margin-top: 8px; }
+.ms-assess { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 999px; font-size: .82rem; background: var(--surface-2, rgba(127,127,127,.12)); }
+.ms-assess.now { background: var(--primary-soft); }
 .ms-what-label { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
 .ms-what ul { margin: 0; padding-left: 18px; }
 .ms-what li + li { margin-top: 2px; }

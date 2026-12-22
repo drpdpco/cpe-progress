@@ -183,12 +183,12 @@
       ${g.members.map((m) => `<h4>${esc(m.name)}${m.roll ? ` (${esc(m.roll)})` : ''}${m.github ? ` <span class="muted">· GitHub: ${esc(m.github)}</span>` : ''} — SLA marks ${fmtNum(total(memberKey(m)).final)}/${finalOutOf()}</h4>${individualTable(m, g)}`).join('')}
 
       <h3>Milestones (SLA factors)</h3>
-      <table><thead><tr><th class="c" style="width:4%">#</th><th>Milestone</th><th class="c" style="width:8%">Max marks</th><th class="c" style="width:22%">Schedule</th><th style="width:22%">Status</th></tr></thead><tbody>
+      <table><thead><tr><th class="c" style="width:4%">#</th><th>Milestone</th><th class="c" style="width:8%">Max marks</th><th class="c" style="width:22%">Schedule · assessment</th><th style="width:22%">Status</th></tr></thead><tbody>
         ${milestones().map((ms, i) => {
           const st = done.has(ms.name) ? `Completed (week ${done.get(ms.name)})${ms.to && done.get(ms.name) > ms.to ? ' – late' : ''}`
             : msOver(ms) ? '<span class="bad">Pending (overdue)</span>'
             : (ms.start ? msOpen(ms) : ms.from && D.currentWeek >= ms.from && D.currentWeek <= ms.to) ? 'In progress' : 'Pending';
-          return `<tr><td class="c">${i + 1}</td><td>${esc(ms.name)}</td><td class="c">${ms.max ? esc(ms.max) : '—'}</td><td class="c">${esc(msDates(ms))}</td><td>${st}</td></tr>`;
+          return `<tr><td class="c">${i + 1}</td><td>${esc(ms.name)}</td><td class="c">${ms.max ? esc(ms.max) : '—'}</td><td class="c">${esc(msDates(ms))}${ms.end ? `<br>Assessment: ${esc(fmtDate(ms.end))}` : ''}</td><td>${st}</td></tr>`;
         }).join('')}
       </tbody></table>
       ${g.remarks.length ? `<h3>General remarks</h3><table><tbody>${g.remarks.map((m) => `<tr><td style="width:12%">${fmtDate(m.at)}</td><td>${esc(m.text)}${m.score !== null && m.score !== undefined ? ` [${esc(m.score)}/${esc(m.outOf || 10)}]` : ''} – <em>${esc(facultyName(m.by))}</em></td></tr>`).join('')}</tbody></table>` : ''}
