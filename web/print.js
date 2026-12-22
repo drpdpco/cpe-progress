@@ -29,7 +29,11 @@
   let cfg;
   const idx = {};
 
+  /** Week w's dates and default deadline (web/schedule.js — the weeks the admin set, the rest 7 days each). */
+  const schedWeek = (w) => (window.Schedule ? window.Schedule.weeks(cfg)[w - 1] : null) || null;
   function weekRange(w) {
+    const x = schedWeek(w);
+    if (x && x.start) return { start: x.start, end: x.end };
     const s = Date.parse(`${cfg.semesterStart}T00:00:00Z`);
     let end = s + (7 * w - 1) * DAY;
     if (w === cfg.totalWeeks && cfg.semesterEnd) end = Math.max(end, Date.parse(`${cfg.semesterEnd}T00:00:00Z`));
@@ -38,7 +42,10 @@
   /** Week w's deadline: the one the group's teacher or an admin set (D.deadlines), else the end of the week + grace days. */
   const dueMs = (w, gid) => {
     const set = gid && D.deadlines && D.deadlines[gid] && D.deadlines[gid][w];
-    return set ? Date.parse(`${set.date}T23:59:59${cfg.timezone || 'Z'}`) : Date.parse(`${weekRange(w).end}T23:59:59${cfg.timezone || 'Z'}`) + (cfg.graceDays || 0) * DAY;
+    const x = schedWeek(w);
+    if (set) return Date.parse(`${set.date}T23:59:59${cfg.timezone || 'Z'}`);
+    if (x && x.due) return Date.parse(`${x.due}T23:59:59${cfg.timezone || 'Z'}`);
+    return Date.parse(`${weekRange(w).end}T23:59:59${cfg.timezone || 'Z'}`) + (cfg.graceDays || 0) * DAY;
   };
   const genAt = () => Date.parse(D.generatedAt);
   const weeksShown = () => {

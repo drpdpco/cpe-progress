@@ -5,6 +5,9 @@
  *       list: [{ name, description: ['point', …] }, …] in milestone order — an empty description removes it.
  *       Only the "milestones" block is rewritten, one milestone per line as in the original file; the result is
  *       checked to parse to exactly the intended settings. Throws if the milestones no longer match.
+ *   ConfigEdit.setWeekSchedule(text, list)             → new config.json text
+ *       list: [{ week, start, end }, …] — the weeks the admin set (see web/schedule.js). Written as
+ *       "weekSchedule", one week per line, after "graceDays" when it is new.
  *
  * Works in the browser (window.ConfigEdit) and in Node (require) for the tests.
  */
@@ -39,31 +42,81 @@
     throw new Error('config.json has an unterminated string.');
   }
 
-  /** [open, close] indices of the brackets of the top-level "milestones" array, or null. */
-  function findMilestonesArray(text) {
+  /** Index just past the JSON value that starts at i. */
+  function skipValue(text, i) {
+    if (text[i] === '"') return skipString(text, i);
+    if (text[i] === '[' || text[i] === '{') {
+      let d = 0;
+      for (let j = i; j < text.length; j++) {
+        if (text[j] === '"') { j = skipString(text, j) - 1; continue; }
+        if (text[j] === '[' || text[j] === '{') d++;
+        else if (text[j] === ']' || text[j] === '}') { d--; if (d === 0) return j + 1; }
+      }
+      throw new Error('config.json has an unclosed bracket.');
+    }
+    const m = /^[^,}\]\s]+/.exec(text.slice(i));
+    return i + (m ? m[0].length : 0);
+  }
+
+  /** Where a top-level key's value is: { start, end } (end exclusive), or null. */
+  function findTopLevel(text, key) {
     let depth = 0;
+    const want = JSON.stringify(key);
     for (let i = 0; i < text.length; i++) {
       const ch = text[i];
       if (ch === '"') {
         const end = skipString(text, i);
-        if (depth === 1 && text.slice(i, end) === '"milestones"') {
-          const m = /^\s*:\s*\[/.exec(text.slice(end));
-          if (m) {
-            const open = end + m[0].length - 1;
-            let d = 0;
-            for (let j = open; j < text.length; j++) {
-              if (text[j] === '"') { j = skipString(text, j) - 1; continue; }
-              if (text[j] === '[' || text[j] === '{') d++;
-              else if (text[j] === ']' || text[j] === '}') { d--; if (d === 0) return [open, j]; }
-            }
-            return null;
-          }
+        if (depth === 1 && text.slice(i, end) === want) {
+          const m = /^\s*:\s*/.exec(text.slice(end));
+          if (m) { const start = end + m[0].length; return { start, end: skipValue(text, start) }; }
         }
         i = end - 1;
       } else if (ch === '{' || ch === '[') depth++;
       else if (ch === '}' || ch === ']') depth--;
     }
     return null;
+  }
+
+  /** [open, close] indices of the brackets of the top-level "milestones" array, or null. */
+  function findMilestonesArray(text) {
+    const at = findTopLevel(text, 'milestones');
+    return at && text[at.start] === '[' ? [at.start, at.end - 1] : null;
+  }
+
+  /** Same settings, whatever the key order. */
+  function canon(v) {
+    if (Array.isArray(v)) return v.map(canon);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])]));
+    return v;
+  }
+  const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+
+  /** An array written one item per line, indented like the key on the line where it starts. */
+  function block(text, at, items, nl) {
+    const lineStart = text.lastIndexOf('\n', at - 1) + 1;
+    const indent = /^[ \t]*/.exec(text.slice(lineStart))[0];
+    return items.length ? `[${nl}${items.map((m) => `${indent}  ${inline(m)}`).join(`,${nl}`)}${nl}${indent}]` : '[]';
+  }
+
+  function setWeekSchedule(text, list) {
+    const cfg = JSON.parse(text);
+    const items = list.map((x) => ({ week: Number(x.week), start: x.start, end: x.end })).sort((a, b) => a.week - b.week);
+    const want = { ...cfg, weekSchedule: items };
+    const nl = text.includes('\r\n') ? '\r\n' : '\n';
+    let out = null;
+    const at = findTopLevel(text, 'weekSchedule');
+    if (at) out = text.slice(0, at.start) + block(text, at.start, items, nl) + text.slice(at.end);
+    else {
+      const after = findTopLevel(text, 'graceDays');
+      if (after) {
+        const lineStart = text.lastIndexOf('\n', after.start) + 1;
+        const indent = /^[ \t]*/.exec(text.slice(lineStart))[0];
+        const keyAt = lineStart + indent.length;
+        out = `${text.slice(0, after.end)},${nl}${indent}"weekSchedule": ${block(text, keyAt, items, nl)}${text.slice(after.end)}`;
+      }
+    }
+    if (out) { try { if (same(JSON.parse(out), want)) return out; } catch { /* fall through */ } }
+    return JSON.stringify(want, null, 2).replace(/\n/g, nl) + nl;
   }
 
   function setMilestoneDescriptions(text, list) {
@@ -84,15 +137,12 @@
     const nl = text.includes('\r\n') ? '\r\n' : '\n';
     const span = findMilestonesArray(text);
     if (span) {
-      const lineStart = text.lastIndexOf('\n', span[0]) + 1;
-      const indent = /^[ \t]*/.exec(text.slice(lineStart))[0];
-      const block = next.length ? `[${nl}${next.map((m) => `${indent}  ${inline(m)}`).join(`,${nl}`)}${nl}${indent}]` : '[]';
-      const out = text.slice(0, span[0]) + block + text.slice(span[1] + 1);
+      const out = text.slice(0, span[0]) + block(text, span[0], next, nl) + text.slice(span[1] + 1);
       try { if (JSON.stringify(JSON.parse(out)) === JSON.stringify(want)) return out; } catch { /* fall through */ }
     }
     // Unusual layout: write the whole file in the standard format instead.
     return JSON.stringify(want, null, 2).replace(/\n/g, nl) + nl;
   }
 
-  return { descriptionLines, setMilestoneDescriptions, inline };
+  return { descriptionLines, setMilestoneDescriptions, setWeekSchedule, inline };
 }));

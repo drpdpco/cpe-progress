@@ -226,17 +226,25 @@ function isExcluded(issue) {
 
 // ------------------------------------------------------------------ dates --
 
-/** Week n runs 7 days from semesterStart; the last week stretches to semesterEnd when that is later. */
+/**
+ * Week n's dates, from web/schedule.js: 7 days each from semesterStart (the last week stretches to semesterEnd),
+ * except the weeks the admin set in config.weekSchedule; the weeks after a set week follow on from it.
+ */
 function weekRange(config, week) {
-  const start = Date.parse(`${config.semesterStart}T00:00:00Z`);
-  let end = start + (7 * week - 1) * DAY;
-  if (week === config.totalWeeks && config.semesterEnd) end = Math.max(end, Date.parse(`${config.semesterEnd}T00:00:00Z`));
-  return { start: new Date(start + 7 * (week - 1) * DAY).toISOString().slice(0, 10), end: new Date(end).toISOString().slice(0, 10) };
+  const x = Schedule.weeks(config)[week - 1];
+  return x ? { start: x.start, end: x.end } : { start: null, end: null };
 }
 
+/** Default deadline of week n: the last day of a week the admin set, else the end of the week + graceDays. */
 function weekDueDate(config, week) {
-  const end = Date.parse(`${weekRange(config, week).end}T00:00:00Z`);
-  return new Date(end + (config.graceDays || 0) * DAY).toISOString().slice(0, 10);
+  const x = Schedule.weeks(config)[week - 1];
+  return x ? x.due : null;
+}
+
+/** Did the admin set week n's dates (config.weekSchedule)? */
+function weekIsSet(config, week) {
+  const x = Schedule.weeks(config)[week - 1];
+  return !!(x && x.set);
 }
 
 /** True once the last week's due date (incl. grace days) has passed. */
@@ -244,12 +252,9 @@ function semesterComplete(config, now = new Date()) {
   return now.getTime() > Date.parse(`${weekDueDate(config, config.totalWeeks)}T23:59:59${config.timezone || 'Z'}`);
 }
 
-/** Semester week (1…totalWeeks) that contains an ISO date. */
+/** Semester week (1…totalWeeks) that contains an ISO date (a date in a break between weeks: the week before it). */
 function weekOfDate(config, date) {
-  const s = Date.parse(`${config.semesterStart}T00:00:00Z`);
-  const d = Date.parse(`${date}T00:00:00Z`);
-  if (Number.isNaN(s) || Number.isNaN(d)) return null;
-  return Math.min(config.totalWeeks || Infinity, Math.max(1, Math.floor((d - s) / (7 * DAY)) + 1));
+  return Schedule.weekOf(config, date);
 }
 
 /**
@@ -307,11 +312,7 @@ function isLate(createdAt, dueDate, tz) {
 }
 
 function currentWeek(config, now = new Date()) {
-  const start = Date.parse(`${config.semesterStart}T00:00:00${config.timezone || 'Z'}`);
-  if (Number.isNaN(start)) return 0;
-  const diff = now.getTime() - start;
-  if (diff < 0) return 0;
-  return Math.min(config.totalWeeks, Math.floor(diff / (7 * DAY)) + 1);
+  return Schedule.current(config, now);
 }
 
 // ------------------------------------------------------------ bot comment --
@@ -560,7 +561,7 @@ function verifyHash(r, g) {
   const flags = r.flags.filter((f) => !['commit-invalid', 'duplicate'].includes(f)).sort().join(',');
   const key = [r.type, r.groupId, r.week, r.date, r.author, r.commitIds.join(','), g && g.repo ? g.repo.fullName.toLowerCase() : '', flags,
     g && g.faculty ? g.faculty.github.toLowerCase() : '', ...(r.takenBy ? [r.takenBy.toLowerCase(), r.takenIssue] : []),
-    ...(r.dueSet ? ['due', r.dueDate] : [])].join('|');
+    ...(r.dueSet || r.weekSet ? ['due', r.dueDate] : [])].join('|');
   return crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
 }
 
@@ -576,6 +577,7 @@ function groupComments(comments) {
 
 // Student list for Format K-6 (students.csv): parsing and matching are shared with the dashboard.
 const K6 = require('../../web/k6.js');
+const Schedule = require('../../web/schedule.js');
 const { splitCsvLine, parseStudentList } = K6;
 /** Copies enrolment / exam seat numbers onto the matched members; returns the list summary for data.json. */
 const applyStudentList = (groups, list) => K6.applyStudentList(groups, list);
@@ -642,6 +644,7 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
       const set = deadlines[r.groupId] && deadlines[r.groupId][r.week];
       r.dueDate = set ? set.date : weekDueDate(config, r.week);
       r.dueSet = !!set;
+      r.weekSet = weekIsSet(config, r.week);
       r.late = isLate(r.createdAt, r.dueDate, config.timezone);
       if (r.late) r.flags.push('late');
     }
@@ -708,6 +711,7 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
     repoUrl: `https://github.com/${repo}`,
     config,
     milestones: milestoneList(config),
+    weeks: Schedule.weeks(config),
     currentWeek: currentWeek(config, now),
     semesterComplete: semesterComplete(config, now),
     groups,
@@ -860,7 +864,7 @@ function desiredLabels(item, kind) {
 module.exports = {
   DEFAULT_BOT, BOT_MARKER, TYPE_LABELS, MANAGED_LABELS, EXCLUDE_LABELS, FORM_LABELS, FLAG_TEXT,
   slug, parseIssueForm, renderFormBody, normalizeGroupId, parseMembers, parseCommits, parseDate, parseRepo,
-  parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, weekDueDate, weekRange, isLate,
+  parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, weekDueDate, weekRange, weekIsSet, isLate,
   currentWeek, encodeData, decodeData, findBotComment, isFaculty, extractRemarks, renderBotComment,
   semesterComplete, milestoneList, milestoneMaxTotal, milestoneOption, milestoneDescription, weekOfDate, parseDeadlineCommands, resolveDeadlines, normalizeMilestone, parseDecision, parseRemoveCommand, findRemovals,
   facultyConfig, facultyForGroup, canAssess, memberKey, findMember, parseMarksCommand, resolveMarks,

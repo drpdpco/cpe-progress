@@ -442,3 +442,12 @@ table.data tr.subhead td { background: var(--surface-2); color: var(--text-2); f
 .ms-what li + li { margin-top: 2px; }
 .ms-what p { margin: 0; }
 .ms-prog { margin-top: 8px; }
+
+/* 🗓 Week schedule dialog */
+.dialog.wk-dialog { width: min(820px, 96vw); }
+.wk-wrap { max-height: 52vh; overflow: auto; }
+#wk-table th, #wk-table td { padding-left: 8px; padding-right: 8px; }
+#wk-table td { vertical-align: middle; }
+#wk-table input[type="date"] { padding: 4px 6px; font: inherit; font-size: .85rem; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; }
+#wk-table tr:not(.wk-set) input[type="date"] { color: var(--muted); }
+#wk-table tr.wk-set td { background: var(--primary-soft); }
