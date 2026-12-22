@@ -30,7 +30,7 @@ const moved = (iso) => (iso ? new Date(Date.parse(`${iso}T00:00:00Z`) + shift).t
 const config = {
   ...baseConfig,
   semesterStart: new Date(startMs).toISOString().slice(0, 10),
-  semesterEnd: new Date(startMs + (7 * baseConfig.totalWeeks - 1) * DAY).toISOString().slice(0, 10),
+  semesterEnd: baseConfig.weekSchedule && baseConfig.weekSchedule.length ? moved(baseConfig.semesterEnd) : new Date(startMs + (7 * baseConfig.totalWeeks - 1) * DAY).toISOString().slice(0, 10),
   milestones: baseConfig.milestones.map((m) => (typeof m === 'string' ? m : { ...m, startDate: moved(m.startDate), endDate: moved(m.endDate) })),
   weekSchedule: (baseConfig.weekSchedule || []).map((x) => ({ ...x, start: moved(x.start), end: moved(x.end) })),
   admins: ['hod-demo'],
@@ -132,12 +132,14 @@ mkComment(groups[4].reg, groups[4].fac, '/remark Approved. Procure the hardware 
 
 for (const g of groups) {
   for (let w = 1; w <= curWeek; w++) {
-    const weekEnd = startMs + (7 * w - 1) * DAY;
+    // the week's last day and deadline follow the week schedule (web/schedule.js)
+    const weekEnd = Date.parse(`${core.weekRange(config, w).end}T00:00:00Z`);
+    const dueEnd = Date.parse(`${core.weekDueDate(config, w)}T00:00:00Z`);
     const isCurrent = w === curWeek;
     if (isCurrent && rand() < 0.5) continue; // current week: only some groups have submitted yet
     if (!isCurrent && rand() > g.diligence + 0.08) continue; // missed week
     const late = !isCurrent && rand() < 0.13;
-    const created = late ? weekEnd + (config.graceDays + 1 + Math.floor(rand() * 3)) * DAY + 5 * 3600e3 : weekEnd - Math.floor(rand() * 3) * DAY + 15 * 3600e3;
+    const created = late ? dueEnd + (1 + Math.floor(rand() * 3)) * DAY + 5 * 3600e3 : weekEnd - Math.floor(rand() * 3) * DAY + 15 * 3600e3;
     // milestone being worked on this week, and the one (if any) whose planned window ends now (sometimes a week late)
     const cur = Math.max(0, MSL.findIndex((m) => w >= m.from && w <= m.to));
     const mIdx = ACT_OF[cur] ?? 0;
@@ -222,7 +224,7 @@ mkComment(groups[4].reg, groups[4].fac, `/marks week 3\n${groups[4].members[0].r
 // Deadlines: Prof. Kulkarni gave her groups 3 more days for week 6 and set week 10's deadline ahead of time;
 // one comment by another teacher has a date before the week starts (shown under marking problems).
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
-const defaultDueMs = (w) => startMs + (7 * w - 1 + config.graceDays) * DAY;
+const defaultDueMs = (w) => Date.parse(`${core.weekDueDate(config, w)}T00:00:00Z`);
 for (const g of groups.filter((x) => x.fac === 'kulkarni-demo')) {
   mkComment(g.reg, g.fac, `/deadline week 6 ${isoDay(defaultDueMs(6) + 3 * DAY)}\nWeek 6 deadline extended by 3 days.`, startMs + 40 * DAY);
   mkComment(g.reg, g.fac, `/deadline week 10 ${isoDay(defaultDueMs(10) - DAY)}\nWeek 10 deadline: one day earlier than usual.`, nowMs - 2 * DAY);

@@ -195,7 +195,7 @@ Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 |---|---|
 | `semesterStart`, `semesterEnd` | First day of week 1 and the last day of the semester (`YYYY-MM-DD`). Each week is 7 days; the last week runs until `semesterEnd`. A week's report is due at the end of its last day + `graceDays`. |
 | `weekSchedule` | Optional: the weeks the admin set, `[{ "week": 1, "start": "2026-12-15", "end": "2026-12-23" }, …]` (edited with **🗓 Week schedule** on the dashboard). A set week is due on its last day; the next weeks follow on from it. The rule is in `web/schedule.js`. |
-| `totalWeeks`, `graceDays`, `timezone` | Semester length, grace period (the default deadline is the end of the week + `graceDays`; teachers can change any week's deadline for their groups in **📅 Deadlines**), timezone used for deadlines. |
+| `totalWeeks`, `graceDays`, `timezone` | Semester length, grace period (the default deadline is the end of the week + `graceDays`; `0` = due on the last day of the week, as now; teachers can change any week's deadline for their groups in **📅 Deadlines**), timezone used for deadlines. |
 | `faculty` | The assessing faculty: `{ "github": "username", "name": "Prof. Name", "groups": ["G01", "G02", …] }`. Replace the `FACULTY_n_GITHUB` placeholders with real GitHub usernames. |
 | `admins` | GitHub usernames of the admins (project coordinator, HOD): Admin login, can review and mark **any** group. (`coordinators` is accepted as an older name.) |
 | `finalMarksOutOf` | Total SLA marks (50). If it differs from the sum of the milestones' `maxMarks`, the total is scaled to it. |

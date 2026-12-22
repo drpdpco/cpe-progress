@@ -86,7 +86,7 @@ test('week schedule: saved into config.json after graceDays, one week per line, 
   const out = CE.setWeekSchedule(cleared, [{ week: 3, start: '2027-01-04', end: '2027-01-10' }, { week: 1, start: '2026-12-15', end: '2026-12-23' }]);
   const cfg = JSON.parse(out);
   assert.deepEqual(cfg.weekSchedule, [{ week: 1, start: '2026-12-15', end: '2026-12-23' }, { week: 3, start: '2027-01-04', end: '2027-01-10' }]);
-  assert.match(out, /"graceDays": 2,\n {2}"weekSchedule": \[\n {4}\{ "week": 1, "start": "2026-12-15", "end": "2026-12-23" \},\n {4}\{ "week": 3, "start": "2027-01-04", "end": "2027-01-10" \}\n {2}\],\n/);
+  assert.match(out, /"graceDays": \d+,\n {2}"weekSchedule": \[\n {4}\{ "week": 1, "start": "2026-12-15", "end": "2026-12-23" \},\n {4}\{ "week": 3, "start": "2027-01-04", "end": "2027-01-10" \}\n {2}\],\n/);
   const { weekSchedule, ...rest } = cfg;
   const { weekSchedule: _w, ...before } = JSON.parse(text);
   assert.deepEqual(rest, before);
