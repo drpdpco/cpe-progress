@@ -70,7 +70,7 @@ Click **Faculty sign in** on the dashboard. Faculty sign in with **their own Git
 their GitHub username and password). The first time on each device:
 
 1. Click **Create your sign-in key on GitHub**: sign in to GitHub if asked, set *Expiration* to the end of the
-   semester (31 Mar 2027 or later), keep `public_repo` ticked and click **Generate token**.
+   semester (11 Mar 2027 or later), keep `public_repo` ticked and click **Generate token**.
 2. Copy the key (starts with `ghp_`) and paste it into the sign-in box. Tick *Keep me signed in* only on your own computer.
 
 The key is stored only in your browser and sent only to GitHub. Delete it any time from
