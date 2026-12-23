@@ -179,7 +179,7 @@
         ${milestones().map((ms, i) => {
           const r = reps.get(ms.n);
           const st = r || genAt() > dueMs(ms.n, g.id) ? status(r, ms.n, g.id) : msOpen(ms) ? 'In progress' : 'Not started';
-          return `<tr><td class="c">M${i + 1}</td><td>${esc(ms.name)}</td><td class="c">${ms.max ? esc(ms.max) : '—'}</td><td class="c">${esc(msDates(ms))}${ms.end ? `<br>Assessment: ${esc(fmtDate(ms.end))}` : ''}</td><td>${st}</td></tr>`;
+          return `<tr><td class="c">M${i + 1}</td><td>${esc(ms.name)}</td><td class="c">${ms.max ? esc(ms.max) : '—'}</td><td class="c">${esc(msDates(ms))}${ms.end ? `<br>Assessment by ${esc(fmtDate(ms.end))}` : ''}</td><td>${st}</td></tr>`;
         }).join('')}
       </tbody></table>
       ${seeRemarks(g.remarks).length ? `<h3>General remarks</h3><table><tbody>${seeRemarks(g.remarks).map((m) => `<tr><td style="width:12%">${fmtDate(m.at)}</td><td>${esc(m.text)}${m.score !== null && m.score !== undefined ? ` [${esc(m.score)}/${esc(m.outOf || 10)}]` : ''} – <em>${esc(facultyName(m.by))}</em></td></tr>`).join('')}</tbody></table>` : ''}

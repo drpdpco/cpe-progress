@@ -232,7 +232,7 @@ function isExcluded(issue) {
 }
 
 // ------------------------------------------------------------- milestones --
-// The schedule — the five SLA milestones, each due and assessed on its last date — is in web/schedule.js.
+// The schedule — the five SLA milestones, each due and assessed by its last date — is in web/schedule.js.
 
 const milestoneList = (config) => Schedule.milestones(config);
 const milestoneOf = (config, n) => milestoneList(config).find((m) => m.n === n) || null;

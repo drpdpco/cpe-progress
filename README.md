@@ -97,10 +97,10 @@ one mark per milestone (SLA factor), out of that factor's maximum, 50 in all:
 | M4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 | 28 Jan – 17 Feb 2027 | 17 Feb 2027 |
 | M5 | Quality Report Writing | 10 | 18 Feb – 3 Mar 2027 | 3 Mar 2027 |
 
-For each milestone a group submits **one group report** and every student **one individual task**, due on its last
-date; teachers **assess it on that date** (30 Dec, 13 Jan, 27 Jan, 17 Feb, 3 Mar). Each milestone starts the
-day after the one before it ends. Teachers and students see the date as **📝 Assessment on …** on the
-**🎯 Milestones** card (*My dashboard* / *My tasks*), in *📝 My marks* and in
+For each milestone a group submits **one group report** and every student **one individual task**, due by its last
+date (30 Dec, 13 Jan, 27 Jan, 17 Feb, 3 Mar). Teachers can **review and mark as soon as students submit, or on that
+last date**. Each milestone starts the day after the one before it ends. Teachers and students see the date as
+**📝 Assessment by …** on the **🎯 Milestones** card (*My dashboard* / *My tasks*), in *📝 My marks* and in
 the printed report. Marking for a milestone opens on its start date; marks entered after its end date are still accepted (the
 marksheet shows the milestone as not marked until then). Saving again replaces a student's earlier mark.
 
@@ -130,7 +130,7 @@ Commands you can also type directly as comments:
 
 **Milestone dates.** The admin sets each milestone's first and last date, and what students should submit for it, for
 the whole class with **🎯 Edit milestones** (home page, or *✎ Edit milestones* on the **🎯 Milestones** card). The last
-date is the students' deadline and the assessment date. Milestones may share days, and there may be days between
+date is the students' deadline and the date teachers assess by. Milestones may share days, and there may be days between
 them. It is saved in `milestones` in `config.json`, and submissions already received are checked again.
 
 **Deadlines for a group.** Students never set deadlines. A teacher can change a milestone's deadline for their own

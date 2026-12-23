@@ -3,7 +3,7 @@
  * config.json:
  *   milestones: [{ "name", "short", "maxMarks", "startDate", "endDate", "description" }, …]
  *     For each milestone a group submits one group report and every student one individual task. A milestone
- *     opens on startDate; its endDate is the deadline and the day teachers assess it. Two milestones may share
+ *     opens on startDate; its endDate is the deadline, and teachers assess it by then. Two milestones may share
  *     days (say, M1 runs to 26 Dec and M2 starts on 24 Dec): both are open then.
  *
  *   Schedule.milestones(config)       → [{ n, name, short, max, start, end, description }] (ISO dates; n = 1, 2, …)

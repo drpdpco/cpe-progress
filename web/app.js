@@ -363,7 +363,7 @@
   const fmtDay = (iso) => { const [, mo, d] = String(iso).split('-').map(Number); return `${d} ${MONTHS[mo - 1]}`; };
   const msDates = (ms) => (ms.start && ms.end ? `${fmtDay(ms.start)} – ${fmtDay(ms.end)}` : 'no dates set');
   const msLabel = (ms) => `M${ms.n} · ${ms.short || ms.name}`;
-  /** Teachers assess a milestone on its last day (its end date). */
+  /** Teachers assess a milestone as soon as the work is in, or on its last day (its end date). */
   const msAssess = (ms) => ms.end || null;
   /** "today" / "tomorrow" / "in 5 days" for an ISO date, counted in the semester's timezone. */
   const whenText = (iso) => { const d = Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${window.Schedule.today(cfg().timezone)}T00:00:00Z`)) / DAY); return d < 0 ? `${plural(-d, 'day')} ago` : d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`; };
@@ -405,7 +405,7 @@
     const cols = mss.length + 2 + (scaled() ? 1 : 0);
     const head = mss.map((ms) => {
       const label = `${esc(msLabel(ms))}<span class="ms-sub">/${ms.max} · ${esc(msDates(ms))}</span>`;
-      const tip = `Milestone ${ms.n}: ${ms.name}\nOut of ${ms.max} · ${msDates(ms)}${msAssess(ms) ? ` · assessment on ${fmtDate(msAssess(ms))}` : ''}${msOpen(ms) ? '' : ' (not open yet)'}`;
+      const tip = `Milestone ${ms.n}: ${ms.name}\nOut of ${ms.max} · ${msDates(ms)}${msAssess(ms) ? ` · assessment by ${fmtDate(msAssess(ms))}` : ''}${msOpen(ms) ? '' : ' (not open yet)'}`;
       const inner = editableGroup && msOpen(ms) ? `<button class="wkbtn" data-marks="${esc(editableGroup.id)}" data-ms="${ms.n}" title="${esc(`Enter marks for ${msLabel(ms)}`)}">${label}</button>` : label;
       return `<th class="ms${msOpen(ms) && !msOver(ms) ? ' cur' : ''}" data-tip="${esc(tip)}">${inner}</th>`;
     }).join('');
@@ -442,7 +442,7 @@
   const cfg = () => S.ds.config;
   /**
    * The SLA milestones (web/schedule.js): for each one a group submits one group report and every student one
-   * individual task, due — and assessed — on its last date.
+   * individual task, due — and assessed — by its last date.
    */
   const milestones = () => S.ds.milestones || [];
   const msOf = (n) => milestones().find((ms) => ms.n === n) || null;
@@ -673,7 +673,7 @@
       : ds.semesterComplete ? `<div class="eyebrow">Semester</div><div class="big">Completed</div><div class="muted small">All ${plural(count, 'milestone')} done · <a href="#/reports">final PDF reports</a></div>`
       : `<div class="eyebrow">Current milestone</div><div class="big">M${cur} <span class="muted" style="font-size:1rem;font-weight:500">of ${count}</span></div>
          <div class="progress"><span style="width:${pct(cur, count)}%"></span></div>
-         <div class="muted small" style="margin-top:6px"><strong>${esc(ms.short)}</strong> · ${esc(msDates(ms))}<br>Submissions due, and assessed, on ${fmtDate(ms.end)}${ds.groups.some((g) => (customDue(cur, g.id) || { date: ms.end }).date !== ms.end) ? ' · some groups have a deadline set by their teacher' : ''}${also.map((x) => `<br>${esc(msLabel(x))} is also open (${esc(msDates(x))})`).join('')}</div>`;
+         <div class="muted small" style="margin-top:6px"><strong>${esc(ms.short)}</strong> · ${esc(msDates(ms))}<br>Submissions due, and assessed, by ${fmtDate(ms.end)}${ds.groups.some((g) => (customDue(cur, g.id) || { date: ms.end }).date !== ms.end) ? ' · some groups have a deadline set by their teacher' : ''}${also.map((x) => `<br>${esc(msLabel(x))} is also open (${esc(msDates(x))})`).join('')}</div>`;
 
     let html = `<section class="hero">
       <div><div class="eyebrow">${esc(c.institute)}</div>
@@ -1063,7 +1063,7 @@
           <li>Commit your project work regularly to your group repository. Keep it <strong>public</strong>, or ask the coordinator to add read access, so commits can be verified.</li>
           <li>For each of the <strong>${plural(milestones().length, 'milestone')}</strong>, <strong>one member</strong> submits the <strong>group report</strong>, and <strong>every student</strong> submits their own <strong>individual task</strong> from their own GitHub account.</li>
           <li>Your assessing teacher reviews each submission: <strong>Approved</strong> or <strong>Needs revision</strong>, with remarks, and gives you one mark per milestone. You get a GitHub notification.</li>
-          <li>Both are due on the milestone's last date, which is also the day your teacher assesses it, unless your teacher sets a different deadline for your group: ${milestones().map((ms) => `<strong>M${ms.n}</strong> ${esc(msDates(ms))}`).join(' · ')}.</li>
+          <li>Both are due by the milestone's last date, unless your teacher sets a different deadline for your group: ${milestones().map((ms) => `<strong>M${ms.n}</strong> ${esc(msDates(ms))}`).join(' · ')}. Your teacher can review and mark your work as soon as you submit it, or on the last date.</li>
           <li>Find commit IDs with <code>git log --oneline</code>, or copy them from the repository's <em>Commits</em> page on GitHub.</li>
           <li>Wrong details, or revision requested? <strong>Edit</strong> your issue; don't create a duplicate. For your individual task, the latest submission for a milestone replaces earlier ones. A group report belongs to the member who submitted it first: once it is in, the others can't submit one for that milestone, and only that member can edit it.</li>
         </ul><a class="btn primary" href="#/submit">Submit a report</a></section>
@@ -1147,7 +1147,7 @@
       </ol></section>
 
       <section class="card section" id="g-each"><h2>Part B — For each milestone</h2>
-        <p class="muted small">There are ${plural(milestones().length, 'milestone')}. For each one you submit one individual task, and your group one group report, by its last date — the day your teacher assesses it. A group's teacher (or the admin) can set a different deadline; <em>My tasks</em> always shows yours. Reports after the deadline are marked <strong>Late</strong>.</p>
+        <p class="muted small">There are ${plural(milestones().length, 'milestone')}. For each one you submit one individual task, and your group one group report, by its last date. Your teacher can review and mark it as soon as you submit it, or on that last date. A group's teacher (or the admin) can set a different deadline; <em>My tasks</em> always shows yours. Reports after the deadline are marked <strong>Late</strong>.</p>
         <div class="table-wrap" style="margin-bottom:12px"><table class="data"><thead><tr><th>#</th><th>Milestone</th><th>From</th><th>Last date · assessment</th></tr></thead><tbody>${milestones().map((ms) => `<tr><td>M${ms.n}</td><td>${esc(ms.name)}</td><td class="nowrap">${fmtDate(ms.start)}</td><td class="nowrap"><strong>${fmtDate(ms.end)}</strong></td></tr>`).join('')}</tbody></table></div>
         <ol class="g-steps">
         ${step('B1', 'Save your work to GitHub (commit and push)', `<p>Do this every time you work on the project, not only before a deadline. In Git Bash, inside your project folder:</p>${code('git pull\ngit add .\ngit commit -m "Login page: form validation"\ngit push')}<p class="small muted"><code>git pull</code> first brings in your teammates' latest work. Write a message that says what you did.</p>`)}
@@ -1265,7 +1265,7 @@
       ${s.groups.length ? deadlinesCard(s.groups) : ''}
       ${s.groups.map((g) => `<section class="card"><div class="card-head"><h2>📝 Marks · <a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span></a> ${esc(g.title)}</h2>
           <div class="actions">${canAssessGroup(g) ? enterMarksButton(g, 'btn primary sm') : ''}</div></div>
-          <p class="muted small" style="margin-top:-6px"><strong>Not a submission.</strong> This is where you give each student one mark per milestone (SLA factor), out of the marks under its name, after reading the group's and the student's submissions for it. Marking for a milestone opens on its start date. Click a milestone to enter or change its marks. Total out of ${maxTotal()}${scaled() ? `, final scaled to ${finalOutOf()}` : ''}.</p>
+          <p class="muted small" style="margin-top:-6px"><strong>Not a submission.</strong> This is where you give each student one mark per milestone (SLA factor), out of the marks under its name, after reading the group's and the student's submissions for it. You can mark as soon as students submit, or on the milestone's last date (marking opens on its start date). Click a milestone to enter or change its marks. Total out of ${maxTotal()}${scaled() ? `, final scaled to ${finalOutOf()}` : ''}.</p>
           ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: canAssessGroup(g) ? g : null })}</section>`).join('') || `<div class="card empty"><h3>No assigned groups have registered yet</h3><p>Assigned group numbers: ${f.groups.map(esc).join(', ') || 'none'}</p></div>`}
       ${!f.placeholder ? `<section class="card"><div class="card-head"><h2>🔔 Email notifications</h2>
         <div class="actions"><a class="btn sm" href="https://github.com/settings/notifications" target="_blank" rel="noopener">Check my GitHub email settings ↗</a>
@@ -1338,13 +1338,13 @@
       return `<li class="ms-item${now ? ' now' : ''}"><div class="ms-num">M${ms.n}</div><div class="ms-body">
         <div class="ms-title"><strong>${esc(ms.name)}</strong>${ms.max ? ` <span class="chip">${ms.max} marks</span>` : ''} ${state}</div>
         ${ms.start && ms.end ? `<div class="small muted">${fmtDate(ms.start)} – ${fmtDate(ms.end)}</div>` : ''}
-        ${msAssess(ms) ? `<div class="ms-assess${now ? ' now' : ''}">📝 Assessment on <strong>${fmtDate(msAssess(ms))}</strong>${now ? ` <span class="muted">· ${esc(whenText(msAssess(ms)))}</span>` : ''}</div>` : ''}${own && own.date !== ms.end ? ` <div class="ms-assess">📅 Your group's deadline: <strong>${fmtDate(own.date)}</strong></div>` : ''}
+        ${msAssess(ms) ? `<div class="ms-assess${now ? ' now' : ''}">📝 Assessment by <strong>${fmtDate(msAssess(ms))}</strong>${now ? ` <span class="muted">· ${esc(whenText(msAssess(ms)))}</span>` : ''}</div>` : ''}${own && own.date !== ms.end ? ` <div class="ms-assess">📅 Your group's deadline: <strong>${fmtDate(own.date)}</strong></div>` : ''}
         ${desc ? `<div class="ms-what"><div class="ms-what-label">${stu ? 'What to submit' : 'What students should submit'}</div>${desc}</div>` : ''}${progress}</div></li>`;
     }).join('');
     return `<section class="card" id="milestones"><div class="card-head"><h2>🎯 Milestones · ${stu ? 'what to submit' : 'what students should submit'}</h2><div class="actions"><span class="muted small">${plural(list.length, 'SLA milestone')}${maxTotal() ? ` · ${maxTotal()} marks in all` : ''}</span>${role() === 'admin' ? '<button class="btn sm" data-edit-milestones>✎ Edit milestones</button>' : ''}</div></div>
       <p class="muted small" style="margin-top:-6px">${stu
-    ? `What your teacher expects for each milestone and when. For each one, submit your <strong>👤 individual task</strong>, and your group its <strong>👥 group report</strong>, by the milestone's last date. ${esc(groupFacultyName(stu.group))} assesses it on that <strong>📝 assessment date</strong> and gives each of you one mark for it (<strong>📝 My marks</strong> below).`
-    : 'The same milestones students see, with the same descriptions. For each one, every group submits one group report and every student one individual task by its last date; you assess it on that <strong>📝 assessment date</strong>, giving each student one mark in <strong>📝 Marks</strong> below (marking opens on its start date).'}</p>
+    ? `What your teacher expects for each milestone and when. For each one, submit your <strong>👤 individual task</strong>, and your group its <strong>👥 group report</strong>, by the milestone's last date. ${esc(groupFacultyName(stu.group))} can review and mark it as soon as you submit, or on that last date, and gives each of you one mark for it (<strong>📝 My marks</strong> below).`
+    : 'The same milestones students see, with the same descriptions. For each one, every group submits one group report and every student one individual task by its last date. You can review and mark as soon as they submit, or on that last date, giving each student one mark in <strong>📝 Marks</strong> below (marking opens on the start date).'}</p>
       <ol class="ms-list">${items}</ol></section>`;
   }
 
@@ -1524,7 +1524,7 @@
     const dlg = $('#marks-dialog');
     const sel = $('#marks-ms');
     const pick = open.find((ms) => ms.n === Number(n)) || open.find((ms) => ms.n === suggestMilestone(g)) || open[open.length - 1];
-    sel.innerHTML = open.map((ms) => `<option value="${ms.n}" ${ms === pick ? 'selected' : ''}>${esc(msLabel(ms))} · out of ${ms.max} · ${esc(msDates(ms))}${msAssess(ms) ? ` · assessment ${esc(fmtDay(msAssess(ms)))}` : ''}</option>`).join('');
+    sel.innerHTML = open.map((ms) => `<option value="${ms.n}" ${ms === pick ? 'selected' : ''}>${esc(msLabel(ms))} · out of ${ms.max} · ${esc(msDates(ms))}${msAssess(ms) ? ` · assessment by ${esc(fmtDay(msAssess(ms)))}` : ''}</option>`).join('');
     $('#marks-title').textContent = `Enter marks · ${g.id}`;
     const cur = () => open.find((ms) => ms.n === Number(sel.value));
     const fill = () => {
@@ -1956,7 +1956,7 @@
     const map = studentMarks(key);
     const t = marksTotal(key);
     return `<section class="card"><div class="card-head"><h2>📝 My marks (SLA)</h2><span class="muted small">Given by ${esc(groupFacultyName(g))}, one mark per milestone</span></div>
-      <div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>Milestone (SLA factor)</th><th>Schedule</th><th>Assessment</th><th class="num">Marks</th></tr></thead><tbody>
+      <div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>Milestone (SLA factor)</th><th>Schedule</th><th>Assessment by</th><th class="num">Marks</th></tr></thead><tbody>
       ${markMilestones().map((ms) => {
         const mk = map.get(ms.n);
         const state = mk ? `<strong>${fmtNum(mk.value)}</strong> / ${ms.max}` : msOver(ms) ? `<span class="muted">not marked yet · </span>/ ${ms.max}` : msOpen(ms) ? `<span class="chip blue">marking now</span> / ${ms.max}` : `<span class="muted">— / ${ms.max}</span>`;
