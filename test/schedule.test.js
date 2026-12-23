@@ -80,6 +80,26 @@ test('week schedule: the sync uses it for lateness, milestones and the current w
   assert.notEqual(s[2].verifyHash, p[2].verifyHash);
 });
 
+test('week schedule: a week can have a deadline other than its last day; nothing else moves', () => {
+  const real = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.json'), 'utf8'));
+  const sched = real.weekSchedule.map(({ due, ...x }) => x);
+  const plain = Schedule.weeks({ ...real, weekSchedule: sched });
+  const later = sched.map((x) => (x.week === 1 ? { ...x, due: '2026-12-26' } : x));
+  const w = Schedule.weeks({ ...real, weekSchedule: later });
+  assert.deepEqual(w[0], { week: 1, start: '2026-12-15', end: '2026-12-23', due: '2026-12-26', set: true });
+  assert.deepEqual(w.slice(1), plain.slice(1));
+  assert.equal(Schedule.weekOf({ ...real, weekSchedule: later }, '2026-12-24'), 2);
+  assert.deepEqual(Schedule.validate(real, later), []);
+  // A bad deadline is reported, and ignored if it is in the file anyway.
+  const bad = [{ week: 1, start: '2026-12-15', end: '2026-12-23', due: '2026-12-10' }];
+  assert.match(Schedule.validate(real, bad).join(), /week 1: the deadline is before the first day/);
+  assert.equal(Schedule.weeks({ ...real, weekSchedule: bad })[0].due, '2026-12-23');
+  assert.match(Schedule.validate(real, [{ ...bad[0], due: '26-12-2026' }]).join(), /week 1: the deadline is not a date/);
+  // The editor writes "due" only when it differs from the last day.
+  const saved = JSON.parse(CE.setWeekSchedule(JSON.stringify(real, null, 2), [later[0], { ...sched[1], due: sched[1].end }])).weekSchedule;
+  assert.deepEqual(saved, [{ week: 1, start: '2026-12-15', end: '2026-12-23', due: '2026-12-26' }, sched[1]]);
+});
+
 test('week schedule: saved into config.json after graceDays, one week per line, the rest of the file untouched', () => {
   const text = fs.readFileSync(path.join(__dirname, '..', 'config.json'), 'utf8').replace(/\r\n/g, '\n');
   const cleared = CE.setWeekSchedule(text, []);

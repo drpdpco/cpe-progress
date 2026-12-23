@@ -456,7 +456,7 @@
     return schedMemo.list;
   }
   const schedWeek = (w) => (sched() && sched()[w - 1]) || null;
-  /** Did the admin set week w's dates? Such a week is due on its last day. */
+  /** Did the admin set week w's dates? Such a week is due on its last day, or on the deadline set with it. */
   const weekIsSet = (w) => !!(schedWeek(w) && schedWeek(w).set);
   /** Week w's first and last day. */
   function weekRange(w) {
@@ -467,11 +467,13 @@
     if (w === cfg().totalWeeks && cfg().semesterEnd) end = Math.max(end, Date.parse(`${cfg().semesterEnd}T00:00:00Z`));
     return { start: new Date(s + 7 * (w - 1) * DAY).toISOString().slice(0, 10), end: new Date(end).toISOString().slice(0, 10) };
   }
-  /** Default deadline of week w: the last day of a week the admin set, else the end of the week plus the grace days. */
+  /** Default deadline of week w: the deadline (usually the last day) of a week the admin set, else the end of the week plus the grace days. */
   const defaultDue = (w) => (schedWeek(w) && schedWeek(w).due) || new Date(Date.parse(`${weekRange(w).end}T00:00:00Z`) + (cfg().graceDays || 0) * DAY).toISOString().slice(0, 10);
   const grace = () => Number(cfg().graceDays) || 0;
   /** The default deadline rule in words. */
   const graceRule = () => (grace() > 0 ? `the end of the week + ${plural(grace(), 'grace day')}` : 'the last day of the week');
+  /** Is week w due on its last day by default? (Not with grace days, or a deadline of its own in the week schedule.) */
+  const dueOnLastDay = (w) => defaultDue(w) === weekRange(w).end;
   /** Deadline a teacher or admin set for a group's week ({ date, by, at } or null). */
   function customDue(w, gid) {
     if (!gid) return null;
@@ -689,7 +691,7 @@
       : ds.semesterComplete ? `<div class="eyebrow">Semester</div><div class="big">Completed</div><div class="muted small">All ${c.totalWeeks} weeks done · <a href="#/reports">final PDF reports</a></div>`
       : `<div class="eyebrow">Current week</div><div class="big">Week ${cw} <span class="muted" style="font-size:1rem;font-weight:500">of ${c.totalWeeks}</span></div>
          <div class="progress"><span style="width:${pct(cw, c.totalWeeks)}%"></span></div>
-         <div class="muted small" style="margin-top:6px">Week ${cw} report due ${fmtDate(dueDate(cw))} (${weekIsSet(cw) || !grace() ? 'last day of the week' : `incl. ${plural(grace(), 'grace day')}`})${ds.groups.some((g) => customDue(cw, g.id)) ? ' · some groups have a deadline set by their teacher' : ''}</div>`;
+         <div class="muted small" style="margin-top:6px">Week ${cw} report due ${fmtDate(dueDate(cw))} (${dueOnLastDay(cw) ? 'last day of the week' : weekIsSet(cw) ? `week ${cw} ends ${fmtDate(weekRange(cw).end)}` : `incl. ${plural(grace(), 'grace day')}`})${ds.groups.some((g) => customDue(cw, g.id)) ? ' · some groups have a deadline set by their teacher' : ''}</div>`;
 
     let html = `<section class="hero">
       <div><div class="eyebrow">${esc(c.institute)}</div>
@@ -1050,7 +1052,7 @@
       $('#go-weekly').href = newIssueUrl('2-weekly-report.yml', { group: gid, week: w, date: dEl.value }, `[Weekly] ${gid || 'G__'} · Week ${w}`);
       $('#go-indiv').href = newIssueUrl('3-individual-report.yml', { group: gid, week: w, date: dEl.value, name: m && m.name, roll: m && m.roll }, `[Individual] ${gid || 'G__'} · Week ${w} · ${m ? m.name : 'Your name'}`);
       const rw = g && groupWeekly(g.id).get(w);
-      $('#s-due').innerHTML = `Week ${w} report is due by <strong>${fmtDate(dueDate(w, gid))}</strong> (${customDue(w, gid) ? 'deadline set by your teacher' : weekIsSet(w) || !grace() ? `week ${w} runs ${fmtDate(cfgWeekStart(w))} – ${fmtDate(cfgWeekEnd(w))}; due on its last day` : `${fmtDate(cfgWeekStart(w))} – ${fmtDate(cfgWeekEnd(w))} plus ${plural(grace(), 'grace day')}`}).`
+      $('#s-due').innerHTML = `Week ${w} report is due by <strong>${fmtDate(dueDate(w, gid))}</strong> (${customDue(w, gid) ? 'deadline set by your teacher' : weekIsSet(w) || !grace() ? `week ${w} runs ${fmtDate(cfgWeekStart(w))} – ${fmtDate(cfgWeekEnd(w))}${dueOnLastDay(w) ? '; due on its last day' : ''}` : `${fmtDate(cfgWeekStart(w))} – ${fmtDate(cfgWeekEnd(w))} plus ${plural(grace(), 'grace day')}`}).`
         + (rw ? ` <span class="chip warn">Your group already submitted week ${w} — <a href="${reportHref(rw)}">view</a>. Edit that issue instead of submitting again.</span>` : '');
     };
     gEl.addEventListener('change', () => { fillMembers(); update(); });
@@ -1079,7 +1081,7 @@
           <li>Commit your project work regularly to your group repository. Keep it <strong>public</strong>, or ask the coordinator to add read access, so commits can be verified.</li>
           <li>Every week (weeks 1–${esc(c.totalWeeks)}), <strong>any member</strong> submits the <strong>weekly group report</strong>, and <strong>every student</strong> submits their own <strong>individual task</strong> from their own GitHub account.</li>
           <li>Your assessing teacher reviews each submission: <strong>Approved</strong> or <strong>Needs revision</strong>, with remarks and marks. You get a GitHub notification.</li>
-          <li>Each week's deadline is shown as <em>Due …</em> on My tasks: ${grace() ? `usually the end of the week plus ${plural(grace(), 'grace day')}, or the last day of a week whose dates the admin set` : 'the last day of the week'}, unless your teacher sets a different deadline for your group. Week 1 starts on ${fmtDate(weekRange(1).start)} and week ${c.totalWeeks} ends on ${fmtDate(weekRange(c.totalWeeks).end)}.</li>
+          <li>Each week's deadline is shown as <em>Due …</em> on My tasks: ${grace() ? `usually the end of the week plus ${plural(grace(), 'grace day')}, or the last day of a week whose dates the admin set` : 'usually the last day of the week'}, unless your teacher sets a different deadline for your group. Week 1 starts on ${fmtDate(weekRange(1).start)} and week ${c.totalWeeks} ends on ${fmtDate(weekRange(c.totalWeeks).end)}.</li>
           <li>Find commit IDs with <code>git log --oneline</code>, or copy them from the repository's <em>Commits</em> page on GitHub.</li>
           <li>Wrong details, or revision requested? <strong>Edit</strong> your issue; don't create a duplicate. For your individual task, the latest submission for a week replaces earlier ones. A group report belongs to the member who submitted it first: once it is in, the others can't submit one for that week, and only that member can edit it.</li>
         </ul><a class="btn primary" href="#/submit">Submit a report</a></section>
@@ -1105,7 +1107,7 @@
           <tr><td><span class="chip ok">✓ Commits verified</span></td><td>Every commit ID exists in the group's registered repository.</td></tr>
           <tr><td><span class="chip bad">✕ Commit not found</span></td><td>A commit ID does not exist in the repository (typo, wrong repo, or not pushed).</td></tr>
           <tr><td><span class="chip warn">? Not verifiable</span></td><td>The repository is private or missing. An admin can add a <code>VERIFY_TOKEN</code> secret with read access.</td></tr>
-          <tr><td><span class="chip warn">! Late</span></td><td>Submitted after the week's deadline (${grace() ? `end of week + ${plural(grace(), 'grace day')}, the last day of a week the admin scheduled` : 'the last day of the week'}, or the deadline the teacher set for the group).</td></tr>
+          <tr><td><span class="chip warn">! Late</span></td><td>Submitted after the week's deadline (${grace() ? `end of week + ${plural(grace(), 'grace day')}, the last day of a week the admin scheduled` : 'usually the last day of the week'}, or the deadline the teacher set for the group).</td></tr>
           <tr><td><span class="chip bad">Submitter not a group member</span></td><td>The GitHub account that opened the issue isn't listed in the group registration.</td></tr>
           <tr><td><span class="chip bad">Group not registered</span></td><td>The group number doesn't match any registration.</td></tr>
         </tbody></table></div></section>
@@ -1163,7 +1165,7 @@
       </ol></section>
 
       <section class="card section" id="g-weekly"><h2>Part B — Every week</h2>
-        <p class="muted small">Week 1 starts on ${fmtDate(weekRange(1).start)}; week ${esc(c.totalWeeks)} ends on ${fmtDate(weekRange(c.totalWeeks).end)}. The admin sets each week's dates in <strong>🗓 Week schedule</strong> (otherwise a week runs 7 days). ${grace() ? `A week's reports are due by the end of the week plus ${plural(grace(), 'grace day')}, or on the last day of a week the admin set.` : 'A week\'s reports are due on the last day of the week.'} A group's teacher (or an admin) can set a different deadline for any week in <strong>📅 Deadlines</strong> on their dashboard. Reports after the deadline are marked <strong>Late</strong>.</p>
+        <p class="muted small">Week 1 starts on ${fmtDate(weekRange(1).start)}; week ${esc(c.totalWeeks)} ends on ${fmtDate(weekRange(c.totalWeeks).end)}. The admin sets each week's dates in <strong>🗓 Week schedule</strong> (otherwise a week runs 7 days). ${grace() ? `A week's reports are due by the end of the week plus ${plural(grace(), 'grace day')}, or on the last day of a week the admin set.` : 'A week\'s reports are due on the last day of the week, unless the admin set another deadline there.'} A group's teacher (or an admin) can set a different deadline for any week in <strong>📅 Deadlines</strong> on their dashboard. Reports after the deadline are marked <strong>Late</strong>.</p>
         <ol class="g-steps">
         ${step('B1', 'Save your work to GitHub (commit and push)', `<p>In Git Bash, inside your project folder:</p>${code('git pull\ngit add .\ngit commit -m "Week 3: login page form validation"\ngit push')}<p class="small muted"><code>git pull</code> first brings in your teammates' latest work. Write a message that says what you did.</p>`)}
         ${step('B2', 'Copy your commit ID', `${code('git log --oneline -5')}<p>The first word of each line (for example <code>4f55ac1</code>) is a <strong>commit ID</strong>. You can also open your repository on GitHub → <strong>Commits</strong> → click the copy button next to your commit. On <em>My tasks</em>, <strong>Load my commits</strong> can fill them in for you.</p>`)}
@@ -1392,7 +1394,7 @@
         <div class="actions"><button type="submit" class="btn primary" id="dl-go">Save deadline</button><button type="button" class="btn" id="dl-reset">Back to default</button></div>
       </form>` : '';
     return `<section class="card" id="deadlines"><div class="card-head"><h2>📅 Deadlines</h2><div class="actions"><span class="muted small">${admin ? `all ${plural(groups.length, 'group')}` : `your ${plural(groups.length, 'group')}`}</span>${role() === 'admin' ? '<button class="btn sm" data-edit-weeks>🗓 Week schedule</button>' : ''}</div></div>
-      <p class="muted small" style="margin-top:-6px">The last day to submit each week's <strong>👥 group report</strong> and every student's <strong>👤 individual task</strong>. Students can't change it. By default it is ${grace() ? `the end of the week + ${plural(grace(), 'grace day')}, or the last day of a week whose dates ${role() === 'admin' ? 'you' : 'the admin'} set in the week schedule (marked <span class="chip blue">set</span>)` : `the last day of the week; the weeks' dates come from the week schedule (<span class="chip blue">set</span> by ${role() === 'admin' ? 'you' : 'the admin'})`}; ${admin ? 'as admin you can set it for any group' : 'you can set it for your groups'}. Students see the new deadline on My tasks, and anything submitted after it is marked <strong>Late</strong>.</p>
+      <p class="muted small" style="margin-top:-6px">The last day to submit each week's <strong>👥 group report</strong> and every student's <strong>👤 individual task</strong>. Students can't change it. By default it is ${grace() ? `the end of the week + ${plural(grace(), 'grace day')}, or the last day of a week whose dates ${role() === 'admin' ? 'you' : 'the admin'} set in the week schedule (marked <span class="chip blue">set</span>)` : `the last day of the week, or the deadline set with it; the weeks' dates come from the week schedule (<span class="chip blue">set</span> by ${role() === 'admin' ? 'you' : 'the admin'})`}; ${admin ? 'as admin you can set it for any group' : 'you can set it for your groups'}. Students see the new deadline on My tasks, and anything submitted after it is marked <strong>Late</strong>.</p>
       ${form}
       <div class="table-wrap" style="margin-top:12px"><table class="data"><thead><tr><th>Week</th><th>Dates</th><th>Default deadline</th><th>Deadline set by teacher / admin</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
@@ -1709,7 +1711,7 @@
   }
   /**
    * Admin sets the week-by-week schedule: each week's first and last day, for every group. A week whose dates
-   * are set is due on its last day; the following weeks follow on automatically. Saved in config.json as
+   * are set is due on its last day, unless its deadline is changed too; the following weeks follow on automatically. Saved in config.json as
    * "weekSchedule" (web/schedule.js has the rule).
    */
   function openWeekEditor() {
@@ -1718,13 +1720,14 @@
     const dlg = $('#wk-dialog');
     const go = $('#wk-go');
     const c = cfg();
-    const original = window.Schedule.weeks(c).filter((x) => x.set).map((x) => ({ week: x.week, start: x.start, end: x.end }));
-    const set = new Map(original.map((x) => [x.week, { start: x.start, end: x.end }]));
-    const list = () => [...set.entries()].sort(([a], [b]) => a - b).map(([week, v]) => ({ week, start: v.start, end: v.end }));
-    $('#wk-table').innerHTML = `<thead><tr><th>Week</th><th>First day</th><th>Last day</th><th>Due</th><th></th></tr></thead><tbody>${weeks().map((w) => `<tr data-w="${w}">
+    const original = window.Schedule.weeks(c).filter((x) => x.set).map((x) => ({ week: x.week, start: x.start, end: x.end, ...(x.due !== x.end ? { due: x.due } : {}) }));
+    const set = new Map(original.map(({ week, ...v }) => [week, v]));
+    // "due" is kept only when it differs from the week's last day.
+    const list = () => [...set.entries()].sort(([a], [b]) => a - b).map(([week, v]) => ({ week, start: v.start, end: v.end, ...(v.due && v.due !== v.end ? { due: v.due } : {}) }));
+    $('#wk-table').innerHTML = `<thead><tr><th>Week</th><th>First day</th><th>Last day</th><th>Deadline</th><th></th></tr></thead><tbody>${weeks().map((w) => `<tr data-w="${w}">
         <td class="nowrap"><strong>Week ${w}</strong>${w === S.ds.currentWeek ? ' <span class="chip blue">now</span>' : ''}</td>
         <td><input type="date" class="wk-from" aria-label="Week ${w} first day"></td><td><input type="date" class="wk-to" aria-label="Week ${w} last day"></td>
-        <td class="nowrap small wk-due"></td><td class="nowrap wk-state"></td></tr>`).join('')}</tbody>`;
+        <td class="nowrap small"><input type="date" class="wk-by" aria-label="Week ${w} deadline"> <span class="muted wk-due"></span></td><td class="nowrap wk-state"></td></tr>`).join('')}</tbody>`;
     const refresh = () => {
       const all = window.Schedule.weeks({ ...c, weekSchedule: list() });
       for (const tr of $$('#wk-table tbody tr')) {
@@ -1735,8 +1738,11 @@
         const to = tr.querySelector('.wk-to');
         if (document.activeElement !== from) from.value = mine ? mine.start || '' : x.start || '';
         if (document.activeElement !== to) to.value = mine ? mine.end || '' : x.end || '';
+        const by = tr.querySelector('.wk-by');
+        if (document.activeElement !== by) by.value = (mine ? mine.due || mine.end : x.due) || '';
         tr.classList.toggle('wk-set', !!mine);
-        tr.querySelector('.wk-due').innerHTML = x.due ? `${fmtDate(x.due)} <span class="muted">${x.set || !(Number(c.graceDays) > 0) ? 'last day' : `+${plural(Number(c.graceDays), 'day')}`}</span>` : '—';
+        const extra = x.due && x.end ? Math.round((Date.parse(x.due) - Date.parse(x.end)) / DAY) : 0;
+        tr.querySelector('.wk-due').textContent = !x.due ? '' : extra === 0 ? 'last day' : `${extra > 0 ? '+' : '−'}${plural(Math.abs(extra), 'day')}`;
         tr.querySelector('.wk-state').innerHTML = mine ? '<span class="chip blue">set</span> <button type="button" class="btn sm" data-wk-auto title="Back to automatic dates">↺</button>' : '<span class="muted small">auto</span>';
       }
       const problems = window.Schedule.validate(c, list());
@@ -1746,7 +1752,11 @@
     $('#wk-table').onchange = (e) => {
       const tr = e.target.closest('tr[data-w]');
       if (!tr) return;
-      set.set(Number(tr.dataset.w), { start: tr.querySelector('.wk-from').value, end: tr.querySelector('.wk-to').value });
+      const w = Number(tr.dataset.w);
+      const end = tr.querySelector('.wk-to').value;
+      // The deadline follows the last day until it is changed itself.
+      const due = e.target.classList.contains('wk-by') ? e.target.value : (set.get(w) || {}).due;
+      set.set(w, { start: tr.querySelector('.wk-from').value, end, ...(due && due !== end ? { due } : {}) });
       refresh();
     };
     $('#wk-table').onclick = (e) => {
@@ -2240,7 +2250,7 @@
     return `<section class="card" style="border-top:4px solid var(--primary)"><div class="card-head"><h2>Admin</h2><span class="muted small">Signed in as ${esc(me().login)}</span></div>
       <div class="info-grid" style="margin-top:0">
         <div><span>Semester</span>${fmtDate(c.semesterStart)} – ${fmtDate(c.semesterEnd || weekRange(c.totalWeeks).end)} · ${c.totalWeeks} weeks</div>
-        <div><span>Deadlines</span>${grace() ? `end of each week + ${plural(grace(), 'grace day')}` : 'last day of each week'}${(sched() || []).some((x) => x.set) ? ` · ${plural(sched().filter((x) => x.set).length, 'week')} scheduled by you${grace() ? ' (due on the last day)' : ''}` : ''}</div>
+        <div><span>Deadlines</span>${grace() ? `end of each week + ${plural(grace(), 'grace day')}` : 'last day of each week'}${(sched() || []).some((x) => x.set) ? ` · ${plural(sched().filter((x) => x.set).length, 'week')} scheduled by you${grace() ? ' (due on the last day)' : ''}` : ''}${(sched() || []).filter((x) => x.set && x.due !== x.end).map((x) => ` · week ${x.week} due ${fmtDate(x.due)}`).join('')}</div>
         <div><span>Marks</span>${markMilestones().length} SLA milestones · total out of ${maxTotal()}${scaled() ? `, final scaled to ${finalOutOf()}` : ''}</div>
         <div><span>Faculty</span>${S.idx.faculty.length}${placeholders.length ? ` <span class="chip warn">${placeholders.length} without GitHub username</span>` : ''}</div>
         <div><span>Groups</span>${S.ds.groups.length} registered${unassigned.length ? ` <span class="chip bad">${unassigned.length} not assigned</span>` : ''}</div>

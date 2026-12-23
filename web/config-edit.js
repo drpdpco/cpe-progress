@@ -6,7 +6,7 @@
  *       Only the "milestones" block is rewritten, one milestone per line as in the original file; the result is
  *       checked to parse to exactly the intended settings. Throws if the milestones no longer match.
  *   ConfigEdit.setWeekSchedule(text, list)             → new config.json text
- *       list: [{ week, start, end }, …] — the weeks the admin set (see web/schedule.js). Written as
+ *       list: [{ week, start, end, due? }, …] — the weeks the admin set (see web/schedule.js). Written as
  *       "weekSchedule", one week per line, after "graceDays" when it is new.
  *
  * Works in the browser (window.ConfigEdit) and in Node (require) for the tests.
@@ -100,7 +100,7 @@
 
   function setWeekSchedule(text, list) {
     const cfg = JSON.parse(text);
-    const items = list.map((x) => ({ week: Number(x.week), start: x.start, end: x.end })).sort((a, b) => a.week - b.week);
+    const items = list.map((x) => ({ week: Number(x.week), start: x.start, end: x.end, ...(x.due && x.due !== x.end ? { due: x.due } : {}) })).sort((a, b) => a.week - b.week);
     const want = { ...cfg, weekSchedule: items };
     const nl = text.includes('\r\n') ? '\r\n' : '\n';
     let out = null;

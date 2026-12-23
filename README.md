@@ -136,7 +136,8 @@ already submitted are re-checked against the new deadline). The deadline can't b
 
 **Week schedule.** Each week normally runs 7 days from `semesterStart` (the last one to `semesterEnd`). The admin
 can set any week's dates for the whole class with **🗓 Week schedule** (on the home page and in **📅 Deadlines**),
-e.g. week 1 = 15 Dec – 23 Dec: a week set like this is **due on its last day**, and the weeks after it follow on
+e.g. week 1 = 15 Dec – 23 Dec: a week set like this is **due on its last day**, unless its **Deadline**
+is changed there too (week 1 is due on 26 Dec), and the weeks after it follow on
 automatically (7 days each, due at the end + `graceDays`) until the next week that is set — so a holiday break is
 just a gap before the next set week. **↺** puts a week back to automatic. It is saved as `weekSchedule` in
 `config.json`; a teacher's own deadline for their groups (above) still wins for that group.
@@ -198,7 +199,7 @@ Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 | Key | Meaning |
 |---|---|
 | `semesterStart`, `semesterEnd` | First day of week 1 and the last day of the semester (`YYYY-MM-DD`). Each week is 7 days; the last week runs until `semesterEnd`. A week's report is due at the end of its last day + `graceDays`. |
-| `weekSchedule` | Optional: the weeks the admin set, `[{ "week": 1, "start": "2026-12-15", "end": "2026-12-23" }, …]` (edited with **🗓 Week schedule** on the dashboard). A set week is due on its last day; the next weeks follow on from it. The rule is in `web/schedule.js`. |
+| `weekSchedule` | Optional: the weeks the admin set, `[{ "week": 1, "start": "2026-12-15", "end": "2026-12-23" }, …]` (edited with **🗓 Week schedule** on the dashboard). A set week is due on its last day, or on its optional `"due"` date; the next weeks follow on from it. The rule is in `web/schedule.js`. |
 | `totalWeeks`, `graceDays`, `timezone` | Semester length, grace period (the default deadline is the end of the week + `graceDays`; `0` = due on the last day of the week, as now; teachers can change any week's deadline for their groups in **📅 Deadlines**), timezone used for deadlines. |
 | `faculty` | The assessing faculty: `{ "github": "username", "name": "Prof. Name", "groups": ["G01", "G02", …] }`. Replace the `FACULTY_n_GITHUB` placeholders with real GitHub usernames. |
 | `admins` | GitHub usernames of the admins (project coordinator, HOD): Admin login, can review and mark **any** group. (`coordinators` is accepted as an older name.) |

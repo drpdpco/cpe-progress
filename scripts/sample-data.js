@@ -32,7 +32,7 @@ const config = {
   semesterStart: new Date(startMs).toISOString().slice(0, 10),
   semesterEnd: baseConfig.weekSchedule && baseConfig.weekSchedule.length ? moved(baseConfig.semesterEnd) : new Date(startMs + (7 * baseConfig.totalWeeks - 1) * DAY).toISOString().slice(0, 10),
   milestones: baseConfig.milestones.map((m) => (typeof m === 'string' ? m : { ...m, startDate: moved(m.startDate), endDate: moved(m.endDate) })),
-  weekSchedule: (baseConfig.weekSchedule || []).map((x) => ({ ...x, start: moved(x.start), end: moved(x.end) })),
+  weekSchedule: (baseConfig.weekSchedule || []).map((x) => ({ ...x, start: moved(x.start), end: moved(x.end), ...(x.due ? { due: moved(x.due) } : {}) })),
   admins: ['hod-demo'],
   faculty: [
     { github: 'kulkarni-demo', name: 'Prof. S. Kulkarni', groups: ['G01', 'G02', 'G03', 'G04'] },

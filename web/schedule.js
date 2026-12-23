@@ -8,12 +8,14 @@
  *   weekSchedule: [{ "week": 1, "start": "2026-12-15", "end": "2026-12-23" }, …]
  *                                                        — weeks the admin set: they run start–end and are due
  *                                                          on their last day. The weeks after a set week follow
- *                                                          on from the day after it ends.
+ *                                                          on from the day after it ends. An optional
+ *                                                          "due": "2026-12-26" gives the week a deadline other
+ *                                                          than its last day; no other date changes.
  *
  *   Schedule.weeks(config)            → [{ week, start, end, due, set }]  (ISO dates, week 1…totalWeeks)
  *   Schedule.weekOf(config, iso)      → the week a date belongs to (in a break: the week before it), 1…totalWeeks
  *   Schedule.current(config, now)     → the current week (0 before the semester starts)
- *   Schedule.validate(config, list)   → problems with a proposed weekSchedule (list of { week, start, end })
+ *   Schedule.validate(config, list)   → problems with a proposed weekSchedule (list of { week, start, end, due? })
  *
  * Works in the browser (window.Schedule) and in Node (require).
  */
@@ -28,13 +30,13 @@
     && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
   const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
-  /** The weeks the admin set: week number → { start, end } (invalid entries are ignored). */
+  /** The weeks the admin set: week number → { start, end, due } (invalid entries are ignored). */
   function setWeeks(config) {
     const n = Number(config.totalWeeks) || 0;
     const out = new Map();
     for (const x of Array.isArray(config.weekSchedule) ? config.weekSchedule : []) {
       const w = Number(x && x.week);
-      if (Number.isInteger(w) && w >= 1 && w <= n && isIso(x.start) && isIso(x.end) && x.start <= x.end) out.set(w, { start: x.start, end: x.end });
+      if (Number.isInteger(w) && w >= 1 && w <= n && isIso(x.start) && isIso(x.end) && x.start <= x.end) out.set(w, { start: x.start, end: x.end, due: isIso(x.due) && x.due >= x.start ? x.due : x.end });
     }
     return out;
   }
@@ -48,7 +50,7 @@
     for (let w = 1; w <= n; w++) {
       const s = set.get(w);
       if (s) {
-        out.push({ week: w, start: s.start, end: s.end, due: s.end, set: true });
+        out.push({ week: w, start: s.start, end: s.end, due: s.due, set: true });
         next = addDays(s.end, 1);
         continue;
       }
@@ -97,6 +99,8 @@
       seen.add(w);
       if (!isIso(x.start) || !isIso(x.end)) problems.push(`week ${w}: choose both dates`);
       else if (x.start > x.end) problems.push(`week ${w}: the last day is before the first day`);
+      else if (x.due && !isIso(x.due)) problems.push(`week ${w}: the deadline is not a date`);
+      else if (x.due && x.due < x.start) problems.push(`week ${w}: the deadline is before the first day`);
     }
     if (problems.length) return problems;
     const all = weeks({ ...config, weekSchedule: list });
