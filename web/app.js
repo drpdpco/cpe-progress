@@ -812,14 +812,16 @@
     if (f.sort === 'recent') list = [...list].sort((a, b) => Date.parse(stats.get(b.id).last?.createdAt || 0) - Date.parse(stats.get(a.id).last?.createdAt || 0));
     $('#group-list').innerHTML = list.length ? `<div class="group-grid">${list.map((g) => {
       const s = stats.get(g.id);
-      return `<a class="card gcard" href="${groupHref(g.id)}">
+      // Not a link itself: the week boxes inside are links, and a link inside a link splits the card. The title's
+      // link covers the card instead (.gcard-link in styles.css).
+      return `<div class="card gcard">
         <div class="chips"><span class="gid">${esc(g.id)}</span>${g.division ? `<span class="chip">Div ${esc(g.division)}</span>` : ''}${g.domain ? `<span class="chip blue">${esc(g.domain)}</span>` : ''}${s.attention ? '<span class="chip bad">Needs attention</span>' : ''}</div>
-        <h3>${esc(g.title)}</h3>
+        <h3><a class="gcard-link" href="${groupHref(g.id)}">${esc(g.title)}</a></h3>
         <div class="meta">Faculty: ${esc(groupFacultyName(g))} · ${esc(g.members.map((m) => m.name.split(' ')[0]).join(', ') || 'No members listed')}</div>
         <div>${weekStrip(groupWeekly(g.id), g.id, g.id)}</div>
         <div class="meta">Latest milestone: <strong style="color:var(--text)">${esc(s.latestMilestone || '—')}</strong></div>
         <div class="stats"><div><b>${s.dueDone}/${s.due}</b>due reports</div><div><b>${s.individual}</b>individual</div></div>
-      </a>`;
+      </div>`;
     }).join('')}</div>` : '<div class="card empty"><h3>No groups match</h3><p>Try clearing the filters.</p></div>';
   }
 
