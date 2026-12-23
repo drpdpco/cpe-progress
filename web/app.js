@@ -499,11 +499,6 @@
   const groupWeekly = (gid) => S.idx.weekly.get(gid) || new Map();
   const studentWeekly = (login) => (login ? S.idx.indiv.get(login.toLowerCase()) : null) || new Map();
   const canonical = (list) => list.filter((r) => !r.duplicate);
-  const lastScore = (r) => { const s = [...seeRemarks(r.remarks)].reverse().find((m) => m.score !== null && m.score !== undefined); return s ? s : null; };
-  function avgScore(reports) {
-    const xs = reports.map(lastScore).filter(Boolean).map((s) => (s.score * 10) / (s.outOf || 10));
-    return xs.length ? (xs.reduce((a, b) => a + b, 0) / xs.length) : null;
-  }
   const reportHref = (r) => `#/report/${r.issue}`;
   const groupHref = (gid) => `#/group/${encodeURIComponent(gid)}`;
   const studentHref = (s) => `#/student/${encodeURIComponent(s.key)}`;
@@ -782,7 +777,6 @@
       milestonesDone: new Set(reports.map((r) => r.milestone).filter((x) => milestoneNames().includes(x))).size,
       last: reports.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] || null,
       individual: memberReports.length,
-      score: avgScore([...reports, ...memberReports]),
       attention: reports.some((r) => r.flags.some((f) => FLAG_TEXT[f] && FLAG_TEXT[f][0] === 'bad')),
     };
   }
@@ -822,7 +816,7 @@
         <div class="meta">Faculty: ${esc(groupFacultyName(g))} · ${esc(g.members.map((m) => m.name.split(' ')[0]).join(', ') || 'No members listed')}</div>
         <div>${weekStrip(groupWeekly(g.id), g.id, g.id)}</div>
         <div class="meta">Latest milestone: <strong style="color:var(--text)">${esc(s.latestMilestone || '—')}</strong></div>
-        <div class="stats"><div><b>${s.dueDone}/${s.due}</b>due reports</div><div><b>${s.individual}</b>individual</div><div><b>${s.score !== null ? s.score.toFixed(1) : '—'}</b>avg score</div></div>
+        <div class="stats"><div><b>${s.dueDone}/${s.due}</b>due reports</div><div><b>${s.individual}</b>individual</div></div>
       </a>`;
     }).join('')}</div>` : '<div class="card empty"><h3>No groups match</h3><p>Try clearing the filters.</p></div>';
   }
@@ -857,7 +851,6 @@
           <div><span>Repository</span>${repo ? `<a href="${esc(repo)}" target="_blank" rel="noopener">${esc(g.repo.fullName)} ↗</a>` : esc(g.repoInput || '—')}</div>
           <div><span>Registered</span>${fmtDate(g.createdAt)}</div>
           <div><span>Weekly reports</span>${s.dueDone}/${s.due} due · ${s.late} late</div>
-          <div><span>Average report score</span>${s.score !== null ? `${s.score.toFixed(1)} / 10` : '—'}</div>
         </div>
       </section>
 
@@ -931,7 +924,6 @@
     const reports = S.ds.reports.filter((r) => r.type === 'individual' && s.github && r.author.toLowerCase() === s.github.toLowerCase()).sort((a, b) => b.week - a.week);
     const canon = canonical(reports);
     const hours = canon.reduce((a, r) => a + (r.hours || 0), 0);
-    const a = avgScore(canon);
     const verifiedCommits = canon.flatMap((r) => r.commits).filter((c) => c.status === 'verified').length;
     const member = g ? g.members.find((m) => memberKey(m) === s.key) : null;
     const mt = marksTotal(s.key);
@@ -943,7 +935,7 @@
         <div class="kpi"><div class="label">Individual reports</div><div class="value">${canon.length}</div><div class="sub">${pastDueWeeks(s.groupId).filter((w) => studentWeekly(s.github).get(w)).length} of ${pastDueWeeks(s.groupId).length} due weeks</div></div>
         <div class="kpi"><div class="label">Hours logged</div><div class="value">${hours}</div><div class="sub">self-reported</div></div>
         <div class="kpi"><div class="label">Verified commits</div><div class="value">${verifiedCommits}</div><div class="sub">across all reports</div></div>
-        <div class="kpi"><div class="label">Marks</div><div class="value">${fmtNum(mt.final)}<span class="muted" style="font-size:1rem;font-weight:500"> / ${finalOutOf()}</span></div><div class="sub">${mt.count} of ${markMilestones().length} milestones marked${a !== null ? ` · avg report score ${a.toFixed(1)}` : ''}</div></div>
+        <div class="kpi"><div class="label">Marks</div><div class="value">${fmtNum(mt.final)}<span class="muted" style="font-size:1rem;font-weight:500"> / ${finalOutOf()}</span></div><div class="sub">${mt.count} of ${markMilestones().length} milestones marked</div></div>
       </section>
       <section class="card"><div class="card-head"><h2>Weekly timeline</h2>${legend()}</div>${weekStrip(studentWeekly(s.github), s.name, s.groupId)}</section>
       ${member && g ? `<section class="card"><div class="card-head"><h2>SLA marks</h2><span class="muted small">by ${esc(groupFacultyName(g))}</span></div>${marksheet([{ member, group: g }])}</section>` : ''}
@@ -966,7 +958,7 @@
     const f = S.filters.review;
     if (q.get('tab')) f.tab = q.get('tab');
     return `<div class="page-head"><div><div class="eyebrow">Faculty</div><h1>Review queue</h1>
-      <p>Add remarks by commenting <code>/remark your feedback</code> (optionally <code>/score 8</code>) on the report's GitHub issue — or use <strong>✎ Add remark</strong> below.</p></div>
+      <p>Add remarks by commenting <code>/remark your feedback</code> on the report's GitHub issue — or use <strong>✎ Add remark</strong> below.</p></div>
       <div class="actions"><button class="btn" id="export-all">⬇ Export all reports (CSV)</button></div></div>
       <div class="filters">
         ${role() === 'admin' ? facSelect('rguide', f.guide) : ''}
@@ -1098,7 +1090,6 @@
             <tr><td><code>/approve</code> or <code>/revise</code></td><td>Your review decision for the submission (assessing teacher or coordinator). Shown as <em>Approved</em> / <em>Needs revision</em> on the dashboard and in the PDF reports.</td></tr>
             <tr><td><code>/remark Good progress, add test cases.</code></td><td>Records a remark (multi-line allowed).</td></tr>
             <tr><td><code>/remove Duplicate submission</code></td><td>Removes the submission (assessing teacher or admin) — same as the <strong>🗑 Remove</strong> button. The student is emailed the reason and can submit again; an admin can restore it on GitHub with <em>Reopen issue</em>.</td></tr>
-            <tr><td><code>/score 8</code> or <code>/score 4/5</code></td><td>Optional rating of the report; can be on the line after <code>/remark</code>.</td></tr>
             <tr><td><pre class="code" style="margin:0">/marks milestone 1
 22CE001: 8
 22CE002: 7.5
@@ -2283,7 +2274,7 @@
       ['Activities / tasks completed', (r) => r.activities], ['Git commit IDs', (r) => r.commits.map((c) => c.sha).join(' ')],
       ['Commit verification', (r) => r.verification], ['Timeliness', (r) => (r.late ? 'Late' : 'On time')], ['Hours', (r) => r.hours ?? ''],
       ['Flags', (r) => r.flags.join(', ')], ['Faculty remarks', (r) => seeRemarks(r.remarks).map((m) => `${facultyName(m.by)} (${m.at.slice(0, 10)}): ${m.text}`).join(' || ')],
-      ['Latest score', (r) => { const s = lastScore(r); return s ? `${s.score}/${s.outOf || 10}` : ''; }], ['GitHub issue', (r) => r.url || ''],
+      ['GitHub issue', (r) => r.url || ''],
     ];
     const cellv = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
     const csv = [cols.map((c) => cellv(c[0])).join(','), ...reports.map((r) => cols.map((c) => cellv(c[1](r))).join(','))].join('\r\n');
@@ -2296,7 +2287,7 @@
   }
 
   // ------------------------------------------------------------ remarks --
-  /** Teacher review: decision (approve / needs revision), remark, marks (individual task) or report score. */
+  /** Teacher review: decision (approve / needs revision) and remark. Marks are given per milestone (openMarks), never here. */
   function openRemark(issue) {
     const r = S.idx.byIssue.get(Number(issue));
     if (!r) return;
@@ -2310,16 +2301,12 @@
     $('#review-decision').hidden = !assess;
     $$('#review-decision input').forEach((i) => { i.checked = i.value === (r.review ? '' : 'approved'); });
     if (r.review) $$('#review-decision input').find((i) => i.value === '').checked = true;
-    $('#remark-score').hidden = indiv;
-    $('#remark-score-label').hidden = indiv;
     $('#remark-text').value = '';
-    $('#remark-score').value = '';
     const decision = () => (assess ? ($$('#review-decision input').find((i) => i.checked) || {}).value || '' : '');
     const body = () => {
       const lines = [];
       const d = decision();
       if (d) lines.push(d === 'approved' ? '/approve' : '/revise');
-      if (!indiv && $('#remark-score').value) lines.push(`/score ${$('#remark-score').value}`);
       const t = $('#remark-text').value.trim();
       if (t) lines.push(`/remark ${t}`);
       return lines.join('\n');
@@ -2328,7 +2315,6 @@
     preview();
     $('#remark-hint').textContent = `Saved as a comment on the GitHub issue as ${me().login}${me().demo ? ' (demo — not saved)' : ''}. The student is notified by GitHub.`;
     $('#remark-text').oninput = preview;
-    $('#remark-score').onchange = preview;
     $$('#review-decision input').forEach((i) => { i.onchange = preview; });
     $('#remark-cancel').onclick = () => dlg.close();
     $('#remark-form').onsubmit = async (e) => {

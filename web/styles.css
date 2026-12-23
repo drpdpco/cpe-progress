@@ -232,7 +232,7 @@ table.data tr.clickable:hover td { background: var(--surface-2); }
 .gcard:hover { border-color: var(--primary); transform: translateY(-1px); }
 .gcard h3 { margin: 0; font-size: 1rem; }
 .gcard .meta { color: var(--muted); font-size: .82rem; }
-.gcard .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; font-size: .8rem; color: var(--muted); }
+.gcard .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; font-size: .8rem; color: var(--muted); }
 .gcard .stats b { display: block; color: var(--text); font-size: 1.05rem; }
 
 /* ---------- group detail ---------- */

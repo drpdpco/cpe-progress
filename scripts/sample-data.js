@@ -168,9 +168,8 @@ for (const g of groups) {
     issue._bad = g.id === 'G06' && w === 2;
     if (!isCurrent && rand() < 0.72) {
       const text = late ? REMARKS[8] : pick(REMARKS);
-      const score = 6 + Math.floor(rand() * 5);
       const decision = rand() < 0.1 ? '/revise' : '/approve';
-      mkComment(issue, g.fac, `${decision}\n/score ${score}\n/remark ${decision === '/revise' ? 'Commit IDs do not match the activities. Update the report.' : text}`, created + (1 + Math.floor(rand() * 3)) * DAY);
+      mkComment(issue, g.fac, `${decision}\n/remark ${decision === '/revise' ? 'Commit IDs do not match the activities. Update the report.' : text}`, created + (1 + Math.floor(rand() * 3)) * DAY);
     }
     if (rand() < 0.15) mkComment(issue, pick(g.members).github, 'Updated the commit list as discussed in the review.', created + 2 * 3600e3, 'NONE');
 

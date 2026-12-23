@@ -81,7 +81,7 @@ test('week schedule: the sync uses it for lateness, milestones and the current w
 });
 
 test('week schedule: saved into config.json after graceDays, one week per line, the rest of the file untouched', () => {
-  const text = fs.readFileSync(path.join(__dirname, '..', 'config.json'), 'utf8');
+  const text = fs.readFileSync(path.join(__dirname, '..', 'config.json'), 'utf8').replace(/\r\n/g, '\n');
   const cleared = CE.setWeekSchedule(text, []);
   const out = CE.setWeekSchedule(cleared, [{ week: 3, start: '2027-01-04', end: '2027-01-10' }, { week: 1, start: '2026-12-15', end: '2026-12-23' }]);
   const cfg = JSON.parse(out);

@@ -4,7 +4,7 @@ Weekly progress reporting **on GitHub** for 6th-semester Computer Engineering ca
 
 - **Groups** submit a weekly report: date, activities completed, milestone achieved, Git commit IDs.
 - **Each student** can submit their own weekly individual report.
-- **Faculty** add remarks (and optional scores) as GitHub comments.
+- **Faculty** add remarks as GitHub comments.
 - A **GitHub Action** verifies every commit ID against the group's repository, flags late or invalid reports, and rebuilds a **live dashboard** on GitHub Pages.
 
 **Dashboard:** https://drpdpco.github.io/cpe-progress/
@@ -20,7 +20,7 @@ Student / group                    GitHub (this repository)                     
 Register group  ──issue form──▶  [Registration] issue ──┐
 Weekly report   ──issue form──▶  [Weekly] issue ────────┤   GitHub Action
 Individual rpt  ──issue form──▶  [Individual] issue ────┼─▶ scripts/sync.js ──▶  data.json ──▶ Overview, groups,
-Faculty         ──comment──────▶  "/remark … /score 8" ──┘   • verifies commits     students, review queue,
+Faculty         ──comment──────▶  "/approve /remark …" ──┘   • verifies commits     students, review queue,
                                                             • posts a check comment CSV export, print
                                                             • applies labels
 ```
@@ -124,7 +124,6 @@ Commands you can also type directly as comments:
 | `/approve` or `/revise` | Review decision (assessing teacher or coordinator only): *Approved* / *Needs revision*. The dashboard's **✎ Review** button writes this together with the remark. |
 | `/remark Good progress, add unit tests.` | Records a remark (multi-line allowed). Students are notified by GitHub. |
 | `/remove <reason>` | Removes a weekly or individual submission (assessing teacher or admin); the dashboard's **🗑 Remove** button writes this. The bot closes the issue as *not planned*, so it disappears from the dashboard, marksheet and PDFs; the student is emailed the reason and can submit again. Restore: an admin clicks **Reopen issue** on GitHub. |
-| `/score 8` or `/score 4/5` | Optional rating of the report; can go on the line after `/remark`. |
 | Close as **not planned** or add label `excluded` | Removes spam/duplicates from the dashboard. |
 
 **Deadlines.** Students never set deadlines. By default a week's group report and individual tasks are due at the
@@ -157,8 +156,8 @@ Other pages: **Marks** (consolidated marksheet for all students, filter by facul
 Every night (00:00 IST) the workflow renders PDF reports in the department format and publishes them as assets of
 the GitHub release **progress-reports**; the dashboard's **Reports** page links to them:
 
-- one per group: group details, the weekly table (date, activities, milestone, Git commit IDs, faculty remarks with
-  scores, status), the SLA marks of every member (one per milestone), each member's individual progress, the
+- one per group: group details, the weekly table (date, activities, milestone, Git commit IDs, faculty remarks,
+  status), the SLA marks of every member (one per milestone), each member's individual progress, the
   milestones with their maximum marks and schedule,
   and signature blocks (`reportSignatures` in `config.json`);
 - one per student, a consolidated marksheet, and one file with all groups;
