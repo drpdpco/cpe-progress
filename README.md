@@ -91,16 +91,16 @@ one mark per milestone (SLA factor), out of that factor's maximum, 50 in all:
 
 | # | Milestone (SLA factor) | Max | Schedule | Assessment |
 |---|---|---|---|---|
-| M1 | Project Selection & Problem definition | 10 | 15 Dec – 26 Dec 2026 | 26 Dec 2026 |
-| M2 | Literature survey and data collection/ Gathering | 05 | 24 Dec 2026 – 13 Jan 2027 | 13 Jan 2027 |
-| M3 | Design / concept of project/ Working - Execution of Project | 15 | 14 Jan – 10 Feb 2027 | 10 Feb 2027 |
-| M4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 | 11 Feb – 13 Mar 2027 | 13 Mar 2027 |
-| M5 | Quality Report Writing | 10 | 15 Mar – 31 Mar 2027 | 31 Mar 2027 |
+| M1 | Project Selection & Problem definition | 10 | 16 Dec – 30 Dec 2026 | 30 Dec 2026 |
+| M2 | Literature survey and data collection/ Gathering | 05 | 31 Dec 2026 – 13 Jan 2027 | 13 Jan 2027 |
+| M3 | Design / concept of project/ Working - Execution of Project | 15 | 14 Jan – 27 Jan 2027 | 27 Jan 2027 |
+| M4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 | 28 Jan – 17 Feb 2027 | 17 Feb 2027 |
+| M5 | Quality Report Writing | 10 | 18 Feb – 3 Mar 2027 | 3 Mar 2027 |
 
 For each milestone a group submits **one group report** and every student **one individual task**, due on its last
-date; teachers **assess it on that date** (26 Dec, 13 Jan, 10 Feb, 13 Mar, 31 Mar). M1 and M2 share 24–26 December:
-both are open then. Teachers and students
-see it as **📝 Assessment on …** on the **🎯 Milestones** card (*My dashboard* / *My tasks*), in *📝 My marks* and in
+date; teachers **assess it on that date** (30 Dec, 13 Jan, 27 Jan, 17 Feb, 3 Mar). Each milestone starts the
+day after the one before it ends. Teachers and students see the date as **📝 Assessment on …** on the
+**🎯 Milestones** card (*My dashboard* / *My tasks*), in *📝 My marks* and in
 the printed report. Marking for a milestone opens on its start date; marks entered after its end date are still accepted (the
 marksheet shows the milestone as not marked until then). Saving again replaces a student's earlier mark.
 
