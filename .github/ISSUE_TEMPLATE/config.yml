@@ -2,7 +2,7 @@ blank_issues_enabled: false
 contact_links:
   - name: 📊 Progress dashboard
     url: https://drpdpco.github.io/cpe-progress/
-    about: View all groups, weekly reports, verified commits and faculty remarks.
+    about: View all groups, milestone reports, verified commits and faculty remarks.
   - name: 📘 How to submit (student & faculty guide)
     url: https://drpdpco.github.io/cpe-progress/#/help
     about: Step-by-step instructions for students and faculty.

@@ -1,13 +1,14 @@
 name: "🧑‍💻 Individual task submission (each student)"
-description: Every student submits their own weekly task — work done, module, Git commits and hours. Your teacher reviews it.
-title: "[Individual] G__ · Week __ · Your name"
+description: Every student submits their own task for each project milestone — work done, module, Git commits and hours. Your teacher reviews it.
+title: "[Individual] G__ · M__ · Your name"
 labels: ["individual-report"]
 body:
   - type: markdown
     attributes:
       value: |
-        **Every student of the group submits this individually**, from **their own GitHub account** (it must be listed in your group's registration). One submission per student per week.
-        Your assessing teacher reviews it — **Approved** or **Needs revision** — with remarks and marks. If revision is needed, **edit this issue** (don't open a new one).
+        **Every student of the group submits this individually**, from **their own GitHub account** (it must be listed in your group's registration). One submission per student per milestone.
+        Your assessing teacher reviews it — **Approved** or **Needs revision** — with remarks. If revision is needed, **edit this issue** (don't open a new one).
+        Milestones: **M1** Project Selection & Problem definition · **M2** Literature survey and data collection/ Gathering · **M3** Design / concept of project/ Working - Execution of Project · **M4** Stage wise progress as per Action plan/milestone/ psychomotor skills acquired · **M5** Quality Report Writing. Their dates and what to submit are on **My tasks** in the [progress tracker](https://drpdpco.github.io/cpe-progress/).
   - type: input
     id: group
     attributes:
@@ -28,10 +29,11 @@ body:
     validations:
       required: true
   - type: input
-    id: week
+    id: ms
     attributes:
-      label: Week number
-      placeholder: "3"
+      label: Milestone number
+      description: The milestone this task is for, 1–5.
+      placeholder: "1"
     validations:
       required: true
   - type: input
@@ -60,7 +62,7 @@ body:
     id: commits
     attributes:
       label: Git commit IDs
-      description: Your own commit SHA(s) for this week, one per line.
+      description: Your own commit SHA(s) for this milestone, one per line.
     validations:
       required: true
   - type: input

@@ -1,27 +1,27 @@
-name: "📅 Weekly group progress report"
-description: One report per group per week — date, activities, milestone and Git commit IDs.
-title: "[Weekly] G__ · Week __"
-labels: ["weekly-report"]
+name: "👥 Group report (one per milestone)"
+description: One report per group for each project milestone — date, activities, evidence and Git commit IDs.
+title: "[Group report] G__ · M__"
+labels: ["group-report"]
 body:
   - type: markdown
     attributes:
       value: |
-        Submit **one report per week for your group**, by **one member** (usually the group leader). Each student also submits their own **Individual task submission**.
-        **Once one member has submitted the week's group report, it is locked for the others:** a later group report for the same week by another member is not counted.
+        Submit **one report per milestone for your group**, by **one member** (usually the group leader). Each student also submits their own **Individual task submission** for the milestone.
+        **Once one member has submitted a milestone's group report, it is locked for the others:** a later group report for the same milestone by another member is not counted.
         Made a mistake, or your teacher asked for a revision? The member who submitted it **edits the issue** instead of opening a new one — the automated checks re-run.
         A bot verifies every commit ID against your group's repository within a minute or two.
 
         **Project milestones (SLA assessment factors)**
 
-        Your teacher gives each student one mark per milestone, out of the marks shown, on its assessment date (the last day of its schedule).
+        | No. | Milestone | Marks |
+        |---|---|---|
+        | M1 | Project Selection & Problem definition | 10 |
+        | M2 | Literature survey and data collection/ Gathering | 5 |
+        | M3 | Design / concept of project/ Working - Execution of Project | 15 |
+        | M4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 |
+        | M5 | Quality Report Writing | 10 |
 
-        | # | Milestone | Marks | Schedule | Assessment |
-        |---|---|---|---|---|
-        | 1 | Project Selection & Problem definition | 10 | 15 Dec 2026 – 23 Dec 2026 (week 1) | 23 Dec 2026 |
-        | 2 | Literature survey and data collection/ Gathering | 5 | 24 Dec 2026 – 13 Jan 2027 (weeks 2–4) | 13 Jan 2027 |
-        | 3 | Design / concept of project/ Working - Execution of Project | 15 | 14 Jan 2027 – 10 Feb 2027 (weeks 5–8) | 10 Feb 2027 |
-        | 4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 | 11 Feb 2027 – 13 Mar 2027 (weeks 9–12) | 13 Mar 2027 |
-        | 5 | Quality Report Writing | 10 | 15 Mar 2027 – 31 Mar 2027 (weeks 13–15) | 31 Mar 2027 |
+        Each milestone's dates, deadline and what to submit are on **My tasks** in the [progress tracker](https://drpdpco.github.io/cpe-progress/).
   - type: input
     id: group
     attributes:
@@ -30,11 +30,11 @@ body:
     validations:
       required: true
   - type: input
-    id: week
+    id: ms
     attributes:
-      label: Week number
-      description: Semester week this report covers (1–15).
-      placeholder: "3"
+      label: Milestone number
+      description: The milestone this report is for, 1–5 (see the table above).
+      placeholder: "1"
     validations:
       required: true
   - type: input
@@ -49,36 +49,22 @@ body:
     id: activities
     attributes:
       label: Activities completed
-      description: What the group completed this week (one point per line).
+      description: What the group completed for this milestone (one point per line).
       placeholder: |
         - Designed the database schema
         - Implemented login and registration APIs
-    validations:
-      required: true
-  - type: dropdown
-    id: milestone
-    attributes:
-      label: Milestone achieved
-      description: Pick the milestone your group completed this week (its schedule in brackets).
-      options:
-        - No new milestone this week
-        - "Project Selection & Problem definition (15 Dec – 23 Dec)"
-        - "Literature survey and data collection/ Gathering (24 Dec – 13 Jan)"
-        - "Design / concept of project/ Working - Execution of Project (14 Jan – 10 Feb)"
-        - "Stage wise progress as per Action plan/milestone/ psychomotor skills acquired (11 Feb – 13 Mar)"
-        - "Quality Report Writing (15 Mar – 31 Mar)"
     validations:
       required: true
   - type: textarea
     id: milestone_details
     attributes:
       label: Milestone details
-      description: Evidence for the milestone (document link, demo, screenshots).
+      description: Evidence for the milestone (document link, demo, screenshots). Optional.
   - type: textarea
     id: commits
     attributes:
       label: Git commit IDs
-      description: Commit SHA(s) (7–40 characters) from your project repository for this week's work, one per line. Commit URLs also work. Find them with `git log --oneline`.
+      description: Commit SHA(s) (7–40 characters) from your project repository for this milestone's work, one per line. Commit URLs also work. Find them with `git log --oneline`.
       placeholder: |
         a1b2c3d
         9f8e7d6

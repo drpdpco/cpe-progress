@@ -1,13 +1,10 @@
 /* Edits config.json text from the dashboard (admin only) without reformatting the rest of the file.
  *
- *   ConfigEdit.descriptionLines(text)                  → ['point', …]  (one point per line; "-", "•", "1." dropped)
- *   ConfigEdit.setMilestoneDescriptions(text, list)    → new config.json text
- *       list: [{ name, description: ['point', …] }, …] in milestone order — an empty description removes it.
- *       Only the "milestones" block is rewritten, one milestone per line as in the original file; the result is
- *       checked to parse to exactly the intended settings. Throws if the milestones no longer match.
- *   ConfigEdit.setWeekSchedule(text, list)             → new config.json text
- *       list: [{ week, start, end, due? }, …] — the weeks the admin set (see web/schedule.js). Written as
- *       "weekSchedule", one week per line, after "graceDays" when it is new.
+ *   ConfigEdit.setMilestones(text, list)    → new config.json text
+ *       list: [{ name, start, end, description: ['point', …] }, …] in milestone order: each milestone's first and
+ *       last date and what students should submit for it (empty: no description). Only the "milestones" block is
+ *       rewritten, one milestone per line as in the original file; the result is checked to parse to exactly the
+ *       intended settings. Throws if the milestones no longer match.
  *
  * Works in the browser (window.ConfigEdit) and in Node (require) for the tests.
  */
@@ -16,12 +13,6 @@
   else root.ConfigEdit = factory();
 }(typeof self !== 'undefined' ? self : this, () => {
   'use strict';
-
-  /** Same rule as milestoneDescription in scripts/lib/core.js. */
-  function descriptionLines(text) {
-    const list = Array.isArray(text) ? text : String(text == null ? '' : text).split(/\r?\n/);
-    return list.map((x) => String(x == null ? '' : x).replace(/^\s*(?:[-*•]|\d{1,2}[.)])\s+/, '').trim()).filter(Boolean);
-  }
 
   /** One-line JSON in the file's style: { "a": 1, "b": ["x", "y"] }. */
   function inline(v) {
@@ -83,14 +74,6 @@
     return at && text[at.start] === '[' ? [at.start, at.end - 1] : null;
   }
 
-  /** Same settings, whatever the key order. */
-  function canon(v) {
-    if (Array.isArray(v)) return v.map(canon);
-    if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])]));
-    return v;
-  }
-  const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
-
   /** An array written one item per line, indented like the key on the line where it starts. */
   function block(text, at, items, nl) {
     const lineStart = text.lastIndexOf('\n', at - 1) + 1;
@@ -98,28 +81,7 @@
     return items.length ? `[${nl}${items.map((m) => `${indent}  ${inline(m)}`).join(`,${nl}`)}${nl}${indent}]` : '[]';
   }
 
-  function setWeekSchedule(text, list) {
-    const cfg = JSON.parse(text);
-    const items = list.map((x) => ({ week: Number(x.week), start: x.start, end: x.end, ...(x.due && x.due !== x.end ? { due: x.due } : {}) })).sort((a, b) => a.week - b.week);
-    const want = { ...cfg, weekSchedule: items };
-    const nl = text.includes('\r\n') ? '\r\n' : '\n';
-    let out = null;
-    const at = findTopLevel(text, 'weekSchedule');
-    if (at) out = text.slice(0, at.start) + block(text, at.start, items, nl) + text.slice(at.end);
-    else {
-      const after = findTopLevel(text, 'graceDays');
-      if (after) {
-        const lineStart = text.lastIndexOf('\n', after.start) + 1;
-        const indent = /^[ \t]*/.exec(text.slice(lineStart))[0];
-        const keyAt = lineStart + indent.length;
-        out = `${text.slice(0, after.end)},${nl}${indent}"weekSchedule": ${block(text, keyAt, items, nl)}${text.slice(after.end)}`;
-      }
-    }
-    if (out) { try { if (same(JSON.parse(out), want)) return out; } catch { /* fall through */ } }
-    return JSON.stringify(want, null, 2).replace(/\n/g, nl) + nl;
-  }
-
-  function setMilestoneDescriptions(text, list) {
+  function setMilestones(text, list) {
     const cfg = JSON.parse(text);
     const ms = Array.isArray(cfg.milestones) ? cfg.milestones : [];
     const nameOf = (m) => (typeof m === 'string' ? m : m && m.name);
@@ -127,11 +89,11 @@
       throw new Error('The milestones in config.json were changed since this page was loaded. Reload the page and try again.');
     }
     const next = ms.map((m, i) => {
-      const d = descriptionLines(list[i].description);
-      const o = typeof m === 'string' ? { name: m } : { ...m };
-      if (d.length) o.description = d;
+      const { start, end, description } = list[i];
+      const o = { ...(typeof m === 'string' ? { name: m } : m), startDate: start, endDate: end };
+      if (description && description.length) o.description = description;
       else delete o.description;
-      return typeof m === 'string' && !d.length ? m : o;
+      return o;
     });
     const want = { ...cfg, milestones: next };
     const nl = text.includes('\r\n') ? '\r\n' : '\n';
@@ -144,5 +106,5 @@
     return JSON.stringify(want, null, 2).replace(/\n/g, nl) + nl;
   }
 
-  return { descriptionLines, setMilestoneDescriptions, setWeekSchedule, inline };
+  return { setMilestones };
 }));

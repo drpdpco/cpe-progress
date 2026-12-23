@@ -7,19 +7,19 @@ const core = require('../scripts/lib/core');
 const CE = require('../web/config-edit');
 
 const realText = fs.readFileSync(path.join(__dirname, '..', 'config.json'), 'utf8');
-const current = (text) => core.milestoneList(JSON.parse(text)).map((m) => ({ name: m.name, description: m.description }));
+const current = (text) => core.milestoneList(JSON.parse(text)).map((m) => ({ name: m.name, start: m.start, end: m.end, description: m.description }));
 
-test('milestone descriptions editor: unchanged descriptions leave config.json exactly as it is', () => {
-  assert.equal(CE.setMilestoneDescriptions(realText, current(realText)), realText);
+test('milestones editor: unchanged milestones leave config.json exactly as it is', () => {
+  assert.equal(CE.setMilestones(realText, current(realText)), realText);
   const crlf = realText.replace(/\r?\n/g, '\r\n');
-  assert.equal(CE.setMilestoneDescriptions(crlf, current(crlf)), crlf);
+  assert.equal(CE.setMilestones(crlf, current(crlf)), crlf);
 });
 
-test('milestone descriptions editor: only the changed milestone lines change, and the result is the intended config', () => {
+test('milestones editor: only the changed milestone lines change, and the result is the intended config', () => {
   const list = current(realText);
   list[0].description = ['Approved title', 'Problem statement with "quotes" – and a dash'];
-  list[2].description = '- Design document\n• Working prototype\n\n3. Demo video';
-  const out = CE.setMilestoneDescriptions(realText, list);
+  Object.assign(list[2], { start: '2027-01-15', end: '2027-02-12', description: ['Design document', 'Working prototype', 'Demo video'] });
+  const out = CE.setMilestones(realText, list);
   const a = realText.split(/\r?\n/);
   const b = out.split(/\r?\n/);
   assert.equal(b.length, a.length);
@@ -30,27 +30,28 @@ test('milestone descriptions editor: only the changed milestone lines change, an
   assert.deepEqual(cfg.milestones[0].description, ['Approved title', 'Problem statement with "quotes" – and a dash']);
   assert.deepEqual(cfg.milestones[2].description, ['Design document', 'Working prototype', 'Demo video']);
   assert.deepEqual({ ...cfg, milestones: null }, { ...before, milestones: null });
-  assert.deepEqual(cfg.milestones.map(({ description, ...m }) => m), before.milestones.map(({ description, ...m }) => m));
+  assert.deepEqual([cfg.milestones[2].startDate, cfg.milestones[2].endDate], ['2027-01-15', '2027-02-12']);
+  const rest = (c) => c.milestones.map(({ description, startDate, endDate, ...m }) => m);
+  assert.deepEqual(rest(cfg), rest(before));
   assert.match(b[diff[0]], /^ {4}\{ "name": "Project Selection & Problem definition", .*"description": \["Approved title", "Problem statement with \\"quotes\\" – and a dash"\] \},$/);
   // The dashboard and the sync read them back the same way.
   assert.deepEqual(core.milestoneList(cfg)[2].description, ['Design document', 'Working prototype', 'Demo video']);
   // Emptying a box removes the description again.
   const cleared = current(out).map((m) => ({ ...m, description: [] }));
-  const none = CE.setMilestoneDescriptions(out, cleared);
-  assert.equal(none, CE.setMilestoneDescriptions(realText, cleared));
+  const none = CE.setMilestones(out, cleared);
+  assert.equal(none, CE.setMilestones(realText, cleared));
   assert.ok(!/"description"/.test(none));
 });
 
-test('milestone descriptions editor: refuses when the milestones changed since the page loaded', () => {
+test('milestones editor: refuses when the milestones changed since the page loaded', () => {
   const list = current(realText);
-  assert.throws(() => CE.setMilestoneDescriptions(realText, list.slice(1)), /changed since this page was loaded/);
+  assert.throws(() => CE.setMilestones(realText, list.slice(1)), /changed since this page was loaded/);
   list[1] = { ...list[1], name: 'Something else' };
-  assert.throws(() => CE.setMilestoneDescriptions(realText, list), /changed since this page was loaded/);
+  assert.throws(() => CE.setMilestones(realText, list), /changed since this page was loaded/);
 });
 
-test('milestone descriptions editor: an unusual layout falls back to a standard, equivalent file', () => {
+test('milestones editor: an unusual layout falls back to a standard, equivalent file', () => {
   const text = '{"repo":"o/r","milestones":[{"name":"A","maxMarks":5}],"x":{"milestones":1}}';
-  const out = CE.setMilestoneDescriptions(text, [{ name: 'A', description: ['p'] }]);
-  assert.deepEqual(JSON.parse(out), { repo: 'o/r', milestones: [{ name: 'A', maxMarks: 5, description: ['p'] }], x: { milestones: 1 } });
-  assert.deepEqual(CE.descriptionLines(' - one \n\n2) two\nthree'), core.milestoneDescription({ description: ' - one \n\n2) two\nthree' }));
+  const out = CE.setMilestones(text, [{ name: 'A', start: '2027-01-04', end: '2027-01-08', description: ['p'] }]);
+  assert.deepEqual(JSON.parse(out), { repo: 'o/r', milestones: [{ name: 'A', maxMarks: 5, startDate: '2027-01-04', endDate: '2027-01-08', description: ['p'] }], x: { milestones: 1 } });
 });

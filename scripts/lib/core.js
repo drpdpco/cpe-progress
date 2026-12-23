@@ -12,21 +12,27 @@ const DAY = 864e5;
 
 const TYPE_LABELS = {
   registration: 'group-registration',
-  weekly: 'weekly-report',
+  group: 'group-report',
   individual: 'individual-report',
 };
+/** Label (and title prefix "[Weekly]") of group reports sent before 24 Dec 2026, when they were weekly. */
+const OLD_GROUP_LABEL = 'weekly-report';
 const MANAGED_LABELS = ['verified', 'needs-attention', 'reviewed', 'late', 'approved', 'needs-revision'];
 const EXCLUDE_LABELS = ['excluded', 'invalid', 'spam'];
-const ATTENTION_FLAGS = ['unknown-group', 'not-member', 'invalid-week', 'invalid-date', 'no-commits', 'commit-invalid'];
+const ATTENTION_FLAGS = ['unknown-group', 'not-member', 'invalid-milestone', 'invalid-date', 'no-commits', 'commit-invalid'];
 
-/** Field labels exactly as written in .github/ISSUE_TEMPLATE/*.yml */
+/**
+ * Field labels exactly as written in .github/ISSUE_TEMPLATE/*.yml. The last ones of each report are from earlier
+ * versions of the forms, so that reports sent with them are still read correctly.
+ */
 const FORM_LABELS = {
   registration: ['Group number', 'Project title', 'Project domain', 'Division', 'Project guide',
     'GitHub repository URL', 'Group members', 'Project abstract'],
-  weekly: ['Group number', 'Week number', 'Report date', 'Activities completed', 'Milestone achieved',
-    'Milestone details', 'Git commit IDs', 'Plan for next week', 'Challenges faced', 'Declaration'],
-  individual: ['Group number', 'Student name', 'Roll number', 'Week number', 'Report date', 'Tasks completed',
-    'Module or contribution area', 'Git commit IDs', 'Hours spent', 'Plan for next week', 'Challenges faced'],
+  group: ['Group number', 'Milestone number', 'Report date', 'Activities completed', 'Milestone details', 'Git commit IDs', 'Declaration',
+    'Week number', 'Milestone achieved', 'Plan for next week', 'Challenges faced'],
+  individual: ['Group number', 'Student name', 'Roll number', 'Milestone number', 'Report date', 'Tasks completed',
+    'Module or contribution area', 'Git commit IDs', 'Hours spent',
+    'Week number', 'Plan for next week', 'Challenges faced'],
 };
 
 // ---------------------------------------------------------------- parsing --
@@ -179,7 +185,7 @@ function findRemovals({ issues, comments, config, groups, botLogin = DEFAULT_BOT
   for (const issue of issues) {
     if (issue.pull_request || isExcluded(issue)) continue;
     const type = classifyIssue(issue);
-    if (type !== 'weekly' && type !== 'individual') continue;
+    if (type !== 'group' && type !== 'individual') continue;
     const g = groupMap.get(parseReport(issue, type).groupId) || null;
     const cs = (byIssue.get(issue.number) || []).slice().sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
     for (const c of cs) {
@@ -207,9 +213,10 @@ function parseDecision(body) {
 function classifyIssue(issue) {
   const labels = labelNames(issue);
   for (const [k, v] of Object.entries(TYPE_LABELS)) if (labels.includes(v)) return k;
+  if (labels.includes(OLD_GROUP_LABEL)) return 'group';
   const t = String(issue.title || '').toLowerCase();
   if (/^\s*\[(group\s+)?registration\]/.test(t)) return 'registration';
-  if (/^\s*\[weekly/.test(t)) return 'weekly';
+  if (/^\s*\[(group|weekly)/.test(t)) return 'group';
   if (/^\s*\[individual/.test(t)) return 'individual';
   return null;
 }
@@ -224,96 +231,27 @@ function isExcluded(issue) {
   return EXCLUDE_LABELS.some((l) => labels.includes(l));
 }
 
-// ------------------------------------------------------------------ dates --
+// ------------------------------------------------------------- milestones --
+// The schedule — the five SLA milestones, each due and assessed on its last date — is in web/schedule.js.
 
-/**
- * Week n's dates, from web/schedule.js: 7 days each from semesterStart (the last week stretches to semesterEnd),
- * except the weeks the admin set in config.weekSchedule; the weeks after a set week follow on from it.
- */
-function weekRange(config, week) {
-  const x = Schedule.weeks(config)[week - 1];
-  return x ? { start: x.start, end: x.end } : { start: null, end: null };
-}
-
-/** Default deadline of week n: the last day of a week the admin set, else the end of the week + graceDays. */
-function weekDueDate(config, week) {
-  const x = Schedule.weeks(config)[week - 1];
-  return x ? x.due : null;
-}
-
-/** Did the admin set week n's dates (config.weekSchedule)? */
-function weekIsSet(config, week) {
-  const x = Schedule.weeks(config)[week - 1];
-  return !!(x && x.set);
-}
-
-/** True once the last week's due date (incl. grace days) has passed. */
-function semesterComplete(config, now = new Date()) {
-  return now.getTime() > Date.parse(`${weekDueDate(config, config.totalWeeks)}T23:59:59${config.timezone || 'Z'}`);
-}
-
-/** Semester week (1…totalWeeks) that contains an ISO date (a date in a break between weeks: the week before it). */
-function weekOfDate(config, date) {
-  return Schedule.weekOf(config, date);
-}
-
-/**
- * The SLA milestones (assessment factors). Each is { name, short, maxMarks, startDate, endDate } in config.json;
- * plain names, { name, week } and { name, from, to } (planned weeks) still work.
- * Returns { n, name, short, max, start, end, from, to, week }: n is the 1-based milestone number used by
- * "/marks milestone N", from/to the semester weeks the dates fall in, week the last one (used for "overdue").
- */
-function milestoneList(config) {
-  return (config.milestones || []).map((m, i) => {
-    if (typeof m === 'string') return { n: i + 1, name: m, short: m, max: 0, start: null, end: null, from: null, to: null, week: null, description: [] };
-    const start = m.startDate || null;
-    const end = m.endDate || null;
-    const to = (end && weekOfDate(config, end)) || m.to || m.week || null;
-    const from = (start && weekOfDate(config, start)) || m.from || to;
-    return { n: i + 1, name: m.name, short: m.short || m.name, max: Number(m.maxMarks) || 0, start, end, from, to, week: to, description: milestoneDescription(m) };
-  });
-}
-
-/**
- * What students should submit for a milestone: config "description", either a list of points or text with
- * one point per line (leading "-", "•" or "1." is dropped) → list of points.
- */
-function milestoneDescription(m) {
-  const d = m && m.description;
-  const list = Array.isArray(d) ? d : String(d == null ? '' : d).split(/\r?\n/);
-  return list.map((x) => String(x == null ? '' : x).replace(/^\s*(?:[-*•]|\d{1,2}[.)])\s+/, '').trim()).filter(Boolean);
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const dayMonth = (iso) => { const [, mo, d] = String(iso).split('-').map(Number); return `${d} ${MONTHS[mo - 1]}`; };
-
-/**
- * Option text in the weekly report's "Milestone achieved" list: "Quality Report Writing (8 Mar – 25 Mar)".
- * Must match .github/ISSUE_TEMPLATE/2-weekly-report.yml and milestoneOption in web/app.js.
- */
-function milestoneOption(ms) {
-  if (ms.start && ms.end) return `${ms.name} (${dayMonth(ms.start)} – ${dayMonth(ms.end)})`;
-  return `${ms.name}${ms.from ? ` (weeks ${ms.from}–${ms.to})` : ''}`;
-}
-
+const milestoneList = (config) => Schedule.milestones(config);
+const milestoneOf = (config, n) => milestoneList(config).find((m) => m.n === n) || null;
+/** "M2 · Literature survey" */
+const milestoneLabel = (ms) => `M${ms.n} · ${ms.short}`;
 /** Sum of the milestones' maximum marks (the SLA total). */
 const milestoneMaxTotal = (config) => milestoneList(config).reduce((s, m) => s + m.max, 0);
 
 /**
- * Form options carry the planned dates or weeks:
- * "Quality Report Writing (8 Mar – 25 Mar)" / "Testing & bug fixing (weeks 11–13)" → the milestone name.
+ * The milestone a report is for: the first number in "Milestone number" ("2", "M2 · Literature survey…").
+ * Reports sent before 24 Dec 2026 have a "Week number" instead; all of them are for week 1, which became M1.
  */
-function normalizeMilestone(v) {
-  return String(v || '').replace(/\s*\((?:weeks?\s*\d|\d{1,2}\s+[A-Za-z]{3})[^()]*\)\s*$/i, '').trim();
+function reportMilestone(f) {
+  if (!f.milestone_number) return parseNumber(f.week_number) === 1 ? 1 : null;
+  const m = f.milestone_number.match(/\d+/);
+  return m ? Number(m[0]) : null;
 }
 
-function isLate(createdAt, dueDate, tz) {
-  return Date.parse(createdAt) > Date.parse(`${dueDate}T23:59:59${tz || 'Z'}`);
-}
-
-function currentWeek(config, now = new Date()) {
-  return Schedule.current(config, now);
-}
+const isLate = (createdAt, dueDate, tz) => !!dueDate && Date.parse(createdAt) > Date.parse(`${dueDate}T23:59:59${tz || 'Z'}`);
 
 // ------------------------------------------------------------ bot comment --
 
@@ -437,19 +375,20 @@ function md(s) {
 const FLAG_TEXT = {
   'unknown-group': 'Group number is not registered',
   'not-member': 'Submitted by someone not listed as a group member',
-  'invalid-week': 'Week number is outside the semester range',
+  'invalid-milestone': 'Milestone number is missing or not one of the project milestones',
   'invalid-date': 'Report date could not be read (use YYYY-MM-DD)',
   'no-commits': 'No Git commit ID was provided',
   'commit-invalid': 'One or more commit IDs were not found in the repository',
   late: 'Submitted after the due date',
-  duplicate: 'Superseded by a newer submission for the same week',
-  'group-taken': 'The group report for this week was already submitted by another member',
+  duplicate: 'Superseded by a newer submission for the same milestone',
+  'group-taken': 'The group report for this milestone was already submitted by another member',
 };
 
 function renderBotComment(report, group, v, config) {
   const ok = '✅';
   const warn = '⚠️';
-  const kind = report.type === 'weekly' ? 'Weekly group report' : 'Individual progress report';
+  const kind = report.type === 'group' ? 'Group report' : 'Individual task';
+  const ms = milestoneOf(config, report.milestone);
   const rows = [];
   rows.push(['Registered group', group ? `${ok} ${md(group.id)} — ${md(group.title)}` : `${warn} ${md(report.groupId || '(blank)')} is not registered`]);
   // Mentioning the assessing teacher makes GitHub notify (email) them about this submission.
@@ -457,11 +396,11 @@ function renderBotComment(report, group, v, config) {
   rows.push(['Submitted by group member', report.flags.includes('not-member')
     ? `${warn} \`${md(report.author)}\` is not listed in ${md(report.groupId)}` : `${ok} \`${md(report.author)}\``]);
   if (report.takenBy) {
-    rows.push(['Group report for this week', `❌ already submitted by \`${md(report.takenBy)}\` in #${report.takenIssue}, so this one is **not counted**. ` +
+    rows.push(['Group report for this milestone', `❌ already submitted by \`${md(report.takenBy)}\` in #${report.takenIssue}, so this one is **not counted**. ` +
       `Only \`${md(report.takenBy)}\` can change the group report, by editing #${report.takenIssue}.`]);
   }
-  if (report.flags.includes('invalid-week')) rows.push(['Week', `${warn} "${md(report.week)}" is not between 1 and ${config.totalWeeks}`]);
-  else rows.push(['Week / due date', `${report.late ? warn : ok} Week ${report.week} · due ${report.dueDate}${report.dueSet ? ' (deadline set by the teacher)' : ''} · ${report.late ? '**late**' : 'on time'}`]);
+  if (!ms) rows.push(['Milestone', `${warn} "${md(report.rawMilestone)}" is not between 1 and ${milestoneList(config).length}`]);
+  else rows.push(['Milestone / due date', `${report.late ? warn : ok} ${md(milestoneLabel(ms))} · due ${report.dueDate}${report.dueSet ? ' (deadline set by the teacher)' : ''} · ${report.late ? '**late**' : 'on time'}`]);
   rows.push(['Report date', report.date ? `${ok} ${report.date}` : `${warn} could not read "${md(report.rawDate)}"`]);
   if (!v.repo) rows.push(['Repository', `${warn} group has no valid repository URL`]);
   else if (v.repoStatus !== 'ok') rows.push(['Repository', `${warn} \`${md(v.repo)}\` is not accessible (private or missing) — commits cannot be verified`]);
@@ -474,7 +413,7 @@ function renderBotComment(report, group, v, config) {
     else rows.push([label, `${warn} could not be verified`]);
   }
   if (v.activity !== null && v.activity !== undefined) {
-    rows.push([report.type === 'weekly' ? 'Commits in repo (7 days up to report date)' : 'Your commits (7 days up to report date)',
+    rows.push([report.type === 'group' ? 'Commits in repo for this milestone (up to report date)' : 'Your commits for this milestone (up to report date)',
       `${v.activity >= 100 ? '100+' : v.activity}`]);
   }
   const table = ['| Check | Result |', '|---|---|', ...rows.map(([a, b]) => `| ${a} | ${b} |`)].join('\n');
@@ -484,7 +423,7 @@ function renderBotComment(report, group, v, config) {
     '',
     table,
     '',
-    '> **Teacher:** review this from your faculty dashboard, or reply with `/approve` or `/revise` plus `/remark <feedback>`' + (report.type === 'individual' ? ' and `/marks 8`.' : '.'),
+    '> **Teacher:** review this from your faculty dashboard, or reply with `/approve` or `/revise` plus `/remark <feedback>`.',
     '> **Students:** to fix a mistake or after a revision request, edit this issue — the checks re-run automatically.',
     '',
     `<sub>Last checked ${v.checkedAt}</sub>`,
@@ -526,7 +465,8 @@ function parseReport(issue, type) {
     url: issue.html_url,
     title: issue.title,
     groupId: normalizeGroupId(f.group_number),
-    week: parseNumber(f.week_number),
+    milestone: reportMilestone(f),
+    rawMilestone: f.milestone_number || (f.week_number ? `week ${f.week_number}` : ''),
     rawDate: f.report_date || '',
     date: parseDate(f.report_date),
     commitIds: parseCommits(f.git_commit_ids),
@@ -535,10 +475,8 @@ function parseReport(issue, type) {
     updatedAt: issue.updated_at,
     state: issue.state,
   };
-  if (r.week !== null) r.week = Math.trunc(r.week);
-  if (type === 'weekly') {
+  if (type === 'group') {
     r.activities = f.activities_completed || '';
-    r.milestone = normalizeMilestone(f.milestone_achieved);
     r.milestoneDetails = f.milestone_details || '';
     r.declared = /\[x\]/i.test(f.declaration || '');
   } else {
@@ -559,9 +497,9 @@ function isMember(group, login) {
 
 function verifyHash(r, g) {
   const flags = r.flags.filter((f) => !['commit-invalid', 'duplicate'].includes(f)).sort().join(',');
-  const key = [r.type, r.groupId, r.week, r.date, r.author, r.commitIds.join(','), g && g.repo ? g.repo.fullName.toLowerCase() : '', flags,
+  const key = [r.type, r.groupId, r.milestone, r.date, r.author, r.commitIds.join(','), g && g.repo ? g.repo.fullName.toLowerCase() : '', flags,
     g && g.faculty ? g.faculty.github.toLowerCase() : '', ...(r.takenBy ? [r.takenBy.toLowerCase(), r.takenIssue] : []),
-    ...(r.dueSet || r.weekSet ? ['due', r.dueDate] : [])].join('|');
+    `due ${r.dueDate || ''}${r.dueSet ? ' set' : ''}`].join('|');
   return crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
 }
 
@@ -610,14 +548,14 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
       if (!g.members.length) g.flags.push('no-members');
       groupMap.set(g.id, g);
       groups.push(g);
-      contexts.push({ type, issue: issue.number, url: issue.html_url, groupId: g.id, week: null, author: g.author });
+      contexts.push({ type, issue: issue.number, url: issue.html_url, groupId: g.id, author: g.author });
     } else {
       const r = parseReport(issue, type);
       r.remarks = remarks;
       const bc = findBotComment(cs, botLogin);
       r._bot = bc ? decodeData(bc.body) : null;
       reports.push(r);
-      contexts.push({ type, issue: issue.number, url: issue.html_url, groupId: r.groupId, week: r.week, author: r.author });
+      contexts.push({ type, issue: issue.number, url: issue.html_url, groupId: r.groupId, author: r.author });
     }
   }
 
@@ -639,29 +577,27 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
     r.flags = [];
     if (!g) r.flags.push('unknown-group');
     else if (!isMember(g, r.author)) r.flags.push('not-member');
-    if (!(r.week >= 1 && r.week <= config.totalWeeks)) { r.flags.push('invalid-week'); r.dueDate = null; r.late = false; }
-    else {
-      const set = deadlines[r.groupId] && deadlines[r.groupId][r.week];
-      r.dueDate = set ? set.date : weekDueDate(config, r.week);
-      r.dueSet = !!set;
-      r.weekSet = weekIsSet(config, r.week);
-      r.late = isLate(r.createdAt, r.dueDate, config.timezone);
-      if (r.late) r.flags.push('late');
-    }
+    const ms = milestoneOf(config, r.milestone);
+    const set = ms && deadlines[r.groupId] && deadlines[r.groupId][ms.n];
+    r.dueDate = set ? set.date : ms && ms.end;
+    r.dueSet = !!set;
+    r.late = isLate(r.createdAt, r.dueDate, config.timezone);
+    if (!ms) r.flags.push('invalid-milestone');
+    if (r.late) r.flags.push('late');
     if (!r.date) r.flags.push('invalid-date');
     if (!r.commitIds.length) r.flags.push('no-commits');
   }
 
-  // Group report lock: the first group member to submit a week's group report holds it. Later group
-  // reports for that week by anyone else are not counted (flag 'group-taken'); the holder changes it by editing.
-  const keyOf = (r) => (r.type === 'weekly' ? `w|${r.groupId}|${r.week}` : `i|${r.groupId}|${r.author.toLowerCase()}|${r.week}`);
+  // Group report lock: the first group member to submit a milestone's group report holds it. Later group
+  // reports for that milestone by anyone else are not counted (flag 'group-taken'); the holder changes it by editing.
+  const keyOf = (r) => (r.type === 'group' ? `g|${r.groupId}|${r.milestone}` : `i|${r.groupId}|${r.author.toLowerCase()}|${r.milestone}`);
   const holder = new Map();
   for (const r of [...reports].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))) {
-    if (r.type !== 'weekly' || r.flags.some((f) => ['unknown-group', 'not-member', 'invalid-week'].includes(f))) continue;
+    if (r.type !== 'group' || r.flags.some((f) => ['unknown-group', 'not-member', 'invalid-milestone'].includes(f))) continue;
     if (!holder.has(keyOf(r))) holder.set(keyOf(r), r);
   }
   for (const r of reports) {
-    const h = r.type === 'weekly' && holder.get(keyOf(r));
+    const h = r.type === 'group' && holder.get(keyOf(r));
     if (h && h.author.toLowerCase() !== r.author.toLowerCase()) { r.flags.push('group-taken'); r.takenBy = h.author; r.takenIssue = h.issue; }
   }
 
@@ -685,8 +621,8 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
     if (r.verification === 'failed') r.flags.push('commit-invalid');
   }
 
-  // Duplicates: the newest submission for the same student/week wins; for a group/week, the newest one by the
-  // member who holds the week's group report.
+  // Duplicates: the newest submission for the same student and milestone wins; for a group and milestone, the
+  // newest one by the member who holds that group report.
   const latest = new Map();
   for (const r of reports) {
     if (r.takenBy) continue;
@@ -711,9 +647,8 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
     repoUrl: `https://github.com/${repo}`,
     config,
     milestones: milestoneList(config),
-    weeks: Schedule.weeks(config),
-    currentWeek: currentWeek(config, now),
-    semesterComplete: semesterComplete(config, now),
+    currentMilestone: Schedule.current(config, now),
+    semesterComplete: Schedule.complete(config, now),
     groups,
     reports,
     marks,
@@ -726,7 +661,8 @@ function buildDataset({ issues, comments = [], config, repo, now = new Date(), b
 }
 
 /**
- * "/deadline week 3 2027-01-05" (one line per week; "/deadline week 3 reset" goes back to the default).
+ * "/deadline milestone 2 2027-01-15" (one line per milestone; "/deadline milestone 2 reset" goes back to the
+ * default). The comments posted before 24 Dec 2026 say "/deadline week 1 …": week 1 became M1.
  * Returns null when the comment has no /deadline line.
  */
 function parseDeadlineCommands(body) {
@@ -734,20 +670,20 @@ function parseDeadlineCommands(body) {
   if (!lines.length) return null;
   return lines.map((l) => {
     const rest = l.replace(/^[ \t]*\/deadlines?\b/i, '').trim();
-    const m = rest.match(/^(?:week|wk|w)\s*[-:#]?\s*(\d+)\b\s*[:,=-]?\s*(.*)$/i);
-    if (!m) return { week: null, date: null, reset: false, raw: rest };
-    const v = m[2].trim();
+    const m = rest.match(/^(?:(week|wk|w)|milestone|ms|m)\s*[-:#]?\s*(\d+)\b\s*[:,=-]?\s*(.*)$/i);
+    if (!m || (m[1] && Number(m[2]) !== 1)) return { milestone: null, date: null, reset: false, raw: rest };
+    const v = m[3].trim();
     const reset = /^(reset|default|clear|remove)$/i.test(v);
-    return { week: Number(m[1]), date: reset ? null : parseDate(v), reset, raw: v };
+    return { milestone: Number(m[2]), date: reset ? null : parseDate(v), reset, raw: v };
   });
 }
 
 /**
- * Week deadlines per group. The group's assessing teacher, an admin/coordinator or the repository owner
- * posts "/deadline week N YYYY-MM-DD" on the group's registration issue; it applies to that week's group
- * report and every member's individual task. The latest comment for a group/week wins. Without one, the
- * deadline is the end of the week plus graceDays.
- * Returns { deadlines: { G01: { 3: { date, by, at, url } } }, problems, reactions }.
+ * Milestone deadlines per group. The group's assessing teacher, an admin/coordinator or the repository owner
+ * posts "/deadline milestone N YYYY-MM-DD" on the group's registration issue; it applies to that milestone's
+ * group report and every member's individual task. The latest comment for a group and milestone wins. Without
+ * one, the deadline is the milestone's last date.
+ * Returns { deadlines: { G01: { 2: { date, by, at, url } } }, problems, reactions }.
  */
 function resolveDeadlines({ groups, byIssue, config, botLogin = DEFAULT_BOT }) {
   const found = [];
@@ -759,6 +695,7 @@ function resolveDeadlines({ groups, byIssue, config, botLogin = DEFAULT_BOT }) {
     }
   }
   found.sort((a, b) => Date.parse(a.c.created_at) - Date.parse(b.c.created_at) || (a.c.id || 0) - (b.c.id || 0));
+  const count = milestoneList(config).length;
   const deadlines = {};
   const problems = [];
   const reactions = [];
@@ -768,13 +705,13 @@ function resolveDeadlines({ groups, byIssue, config, botLogin = DEFAULT_BOT }) {
     if (!canAssess(c, g, config)) errs.push(`${login} is not the assessing faculty for ${g.id}${g.faculty ? ` (assigned: ${g.faculty.name})` : ''}`);
     else {
       for (const d of cmds) {
-        if (d.week === null) { errs.push(`could not read "/deadline ${String(d.raw).slice(0, 40)}" — write "/deadline week N YYYY-MM-DD"`); continue; }
-        if (!(d.week >= 1 && d.week <= config.totalWeeks)) { errs.push(`week ${d.week} is not between 1 and ${config.totalWeeks}`); continue; }
-        if (d.reset) { if (deadlines[g.id]) delete deadlines[g.id][d.week]; continue; }
-        if (!d.date) { errs.push(`week ${d.week}: could not read the date "${String(d.raw).slice(0, 30)}" — write it as YYYY-MM-DD, e.g. 2027-01-05`); continue; }
-        const start = weekRange(config, d.week).start;
-        if (d.date < start) { errs.push(`week ${d.week}: the deadline ${fmtDay(d.date)} is before the week starts (${fmtDay(start)})`); continue; }
-        (deadlines[g.id] || (deadlines[g.id] = {}))[d.week] = { date: d.date, by: login, at: c.created_at, url: c.html_url || null };
+        if (d.milestone === null) { errs.push(`could not read "/deadline ${String(d.raw).slice(0, 40)}" — write "/deadline milestone N YYYY-MM-DD"`); continue; }
+        const ms = milestoneOf(config, d.milestone);
+        if (!ms) { errs.push(`milestone ${d.milestone} is not between 1 and ${count}`); continue; }
+        if (d.reset) { if (deadlines[g.id]) delete deadlines[g.id][ms.n]; continue; }
+        if (!d.date) { errs.push(`M${ms.n}: could not read the date "${String(d.raw).slice(0, 30)}" — write it as YYYY-MM-DD, e.g. 2027-01-15`); continue; }
+        if (ms.start && d.date < ms.start) { errs.push(`M${ms.n}: the deadline ${fmtDay(d.date)} is before the milestone starts (${fmtDay(ms.start)})`); continue; }
+        (deadlines[g.id] || (deadlines[g.id] = {}))[ms.n] = { date: d.date, by: login, at: c.created_at, url: c.html_url || null };
       }
     }
     if (errs.length) problems.push({ issue: g.issue, issueUrl: g.url || null, groupId: g.id, by: login, at: c.created_at, url: c.html_url || null, problems: errs.map((e) => `deadline: ${e}`) });
@@ -864,9 +801,9 @@ function desiredLabels(item, kind) {
 module.exports = {
   DEFAULT_BOT, BOT_MARKER, TYPE_LABELS, MANAGED_LABELS, EXCLUDE_LABELS, FORM_LABELS, FLAG_TEXT,
   slug, parseIssueForm, renderFormBody, normalizeGroupId, parseMembers, parseCommits, parseDate, parseRepo,
-  parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, weekDueDate, weekRange, weekIsSet, isLate,
-  currentWeek, encodeData, decodeData, findBotComment, isFaculty, extractRemarks, renderBotComment,
-  semesterComplete, milestoneList, milestoneMaxTotal, milestoneOption, milestoneDescription, weekOfDate, parseDeadlineCommands, resolveDeadlines, normalizeMilestone, parseDecision, parseRemoveCommand, findRemovals,
+  parseNumber, parseFacultyCommand, classifyIssue, isExcluded, labelNames, isLate, OLD_GROUP_LABEL,
+  encodeData, decodeData, findBotComment, isFaculty, extractRemarks, renderBotComment,
+  milestoneList, milestoneOf, milestoneLabel, milestoneMaxTotal, parseDeadlineCommands, resolveDeadlines, parseDecision, parseRemoveCommand, findRemovals,
   facultyConfig, facultyForGroup, canAssess, memberKey, findMember, parseMarksCommand, resolveMarks,
   parseRegistration, parseReport, isMember, buildDataset, desiredLabels, groupComments,
   splitCsvLine, parseStudentList, applyStudentList,

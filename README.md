@@ -1,9 +1,9 @@
 # CPE Capstone Progress Tracker (drpdpco/cpe-progress)
 
-Weekly progress reporting **on GitHub** for 6th-semester Computer Engineering capstone projects.
+Milestone progress reporting **on GitHub** for 6th-semester Computer Engineering capstone projects.
 
-- **Groups** submit a weekly report: date, activities completed, milestone achieved, Git commit IDs.
-- **Each student** can submit their own weekly individual report.
+- **Groups** submit one report for each of the 5 SLA milestones: date, activities completed, evidence, Git commit IDs.
+- **Each student** submits their own individual task for each milestone.
 - **Faculty** add remarks as GitHub comments.
 - A **GitHub Action** verifies every commit ID against the group's repository, flags late or invalid reports, and rebuilds a **live dashboard** on GitHub Pages.
 
@@ -18,7 +18,7 @@ Weekly progress reporting **on GitHub** for 6th-semester Computer Engineering ca
 Student / group                    GitHub (this repository)                       Dashboard (GitHub Pages)
 ───────────────                    ───────────────────────                        ────────────────────────
 Register group  ──issue form──▶  [Registration] issue ──┐
-Weekly report   ──issue form──▶  [Weekly] issue ────────┤   GitHub Action
+Group report    ──issue form──▶  [Group report] issue ──┤   GitHub Action
 Individual rpt  ──issue form──▶  [Individual] issue ────┼─▶ scripts/sync.js ──▶  data.json ──▶ Overview, groups,
 Faculty         ──comment──────▶  "/approve /remark …" ──┘   • verifies commits     students, review queue,
                                                             • posts a check comment CSV export, print
@@ -36,7 +36,7 @@ The dashboard opens on a login page with three options:
 |---|---|---|---|
 | **Admin** | Project coordinator / HOD (`admins` in `config.json`) | GitHub account (sign-in key) | Overview + admin panel: semester settings, faculty/group allocation, links to edit `config.json`, run the sync, PDFs |
 | **Faculty** | Assessing teachers (`faculty` in `config.json`) | GitHub account (sign-in key) | Their own dashboard: review submissions, remarks, marks |
-| **Group** | Students | Select group number + type GitHub username | **My tasks**: a week picker and two tabs — *My individual task* and *Group report* — with review status, remarks and marks, plus **🎯 Milestones** (what to submit for each SLA milestone, when, and their own mark) |
+| **Group** | Students | Select group number + type GitHub username | **My tasks**: a milestone picker and two tabs — *My individual task* and *Group report* — with review status, remarks and marks, plus **🎯 Milestones** (what to submit for each SLA milestone, when, and their own mark) |
 
 Students are identified by their GitHub username, which must be listed in their group's registration. The
 submission itself is made on GitHub (the dashboard opens the form with everything pre-filled), so GitHub
@@ -48,14 +48,14 @@ each role sees and does, not who can read the data.
 
 1. **Register your group once** — *Issues → New issue → Register project group*: group number, title,
    repository URL and every member as `Roll number | Full name | GitHub username`.
-2. **Every week**, **every student** submits their own **Individual task submission** from their own GitHub
+2. **For each milestone**, by its last date, **every student** submits their own **Individual task submission** from their own GitHub
    account (*My tasks → 👤 My individual task*), and **one member** (usually the group leader) submits the
-   **Weekly group report** (*My tasks → 👥 Group report*). The dashboard pre-fills the forms on GitHub.
+   **Group report** (*My tasks → 👥 Group report*). The dashboard pre-fills the forms on GitHub.
    **The group report is locked once one member has submitted it:** the other members see it as 🔒 Locked
-   and can't submit another one for that week. The site checks GitHub just before opening the form, and the bot
-   enforces the same rule: a later group report for that week by another member is marked *not counted*.
+   and can't submit another one for that milestone. The site checks GitHub just before opening the form, and the bot
+   enforces the same rule: a later group report for that milestone by another member is marked *not counted*.
    Only the member who submitted it can change it, by editing the issue. If they can't, the teacher removes it
-   (`/remove`) and the week opens again.
+   (`/remove`) and the milestone opens again.
 3. Put the commit SHAs from your project repo in **Git commit IDs** (`git log --oneline`).
 4. Within a couple of minutes a bot comments with the checks (✅ commit found, ⚠️ late, …).
    **Edit the issue** to fix mistakes — never open a duplicate.
@@ -85,34 +85,36 @@ admin rights on GitHub itself, so keep it as private as a password: never paste 
 
 ### Assessing
 
-Each faculty is assigned 4–5 groups in `config.json`. Weekly submissions are **reviewed** (approve / needs
-revision, with remarks) but carry no marks. **Marks follow the CPE syllabus SLA assessment**: each student gets
+Each faculty is assigned 4–5 groups in `config.json`. Submissions are **reviewed** (approve / needs
+revision, with remarks) but carry no marks of their own. **Marks follow the CPE syllabus SLA assessment**: each student gets
 one mark per milestone (SLA factor), out of that factor's maximum, 50 in all:
 
 | # | Milestone (SLA factor) | Max | Schedule | Assessment |
 |---|---|---|---|---|
-| M1 | Project Selection & Problem definition | 10 | 15 Dec – 23 Dec 2026 (week 1) | 23 Dec 2026 |
-| M2 | Literature survey and data collection/ Gathering | 05 | 24 Dec 2026 – 13 Jan 2027 (weeks 2–4) | 13 Jan 2027 |
-| M3 | Design / concept of project/ Working - Execution of Project | 15 | 14 Jan – 10 Feb 2027 (weeks 5–8) | 10 Feb 2027 |
-| M4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 | 11 Feb – 13 Mar 2027 (weeks 9–12) | 13 Mar 2027 |
-| M5 | Quality Report Writing | 10 | 15 Mar – 31 Mar 2027 (weeks 13–15) | 31 Mar 2027 |
+| M1 | Project Selection & Problem definition | 10 | 15 Dec – 26 Dec 2026 | 26 Dec 2026 |
+| M2 | Literature survey and data collection/ Gathering | 05 | 24 Dec 2026 – 13 Jan 2027 | 13 Jan 2027 |
+| M3 | Design / concept of project/ Working - Execution of Project | 15 | 14 Jan – 10 Feb 2027 | 10 Feb 2027 |
+| M4 | Stage wise progress as per Action plan/milestone/ psychomotor skills acquired | 10 | 11 Feb – 13 Mar 2027 | 13 Mar 2027 |
+| M5 | Quality Report Writing | 10 | 15 Mar – 31 Mar 2027 | 31 Mar 2027 |
 
-Teachers **assess each milestone on its end date** (23 Dec, 13 Jan, 10 Feb, 13 Mar, 31 Mar). Teachers and students
+For each milestone a group submits **one group report** and every student **one individual task**, due on its last
+date; teachers **assess it on that date** (26 Dec, 13 Jan, 10 Feb, 13 Mar, 31 Mar). M1 and M2 share 24–26 December:
+both are open then. Teachers and students
 see it as **📝 Assessment on …** on the **🎯 Milestones** card (*My dashboard* / *My tasks*), in *📝 My marks* and in
 the printed report. Marking for a milestone opens on its start date; marks entered after its end date are still accepted (the
 marksheet shows the milestone as not marked until then). Saving again replaces a student's earlier mark.
 
 **Your faculty dashboard** (*My dashboard* after signing in, bookmark it) shows, from the top:
 **📥 Awaiting your review** (the 10 oldest submissions from your groups you haven't reviewed yet, each tagged
-*👥 Group submission* — the group's weekly report, one per group, sent by one member — or *👤 Individual submission* —
-one student's own weekly task, with a line of what was written), any marking problems, **Submissions · week N**
-(pick a week: for each group, its group submission and then every student's individual submission, or
+*👥 Group submission* — the group's report for a milestone, one per group, sent by one member — or *👤 Individual submission* —
+one student's own task for a milestone, with a line of what was written), any marking problems, **Submissions · M1 …**
+(pick a milestone: for each group, its group submission and then every student's individual submission, or
 *Not submitted*), **🎯 Milestones** (each SLA milestone with what students should submit, its dates and marks, and
-how many of your groups reported it and have its marks), **📅 Deadlines** (see below) and **📝 Marks** for each group — not a submission, but where you give
+how many group reports, individual tasks and marks are in), **📅 Deadlines** (see below) and **📝 Marks** for each group — not a submission, but where you give
 each student one mark per milestone. Click a submission to read it in full with its verified commits, then **✎ Review**. The **Review** page
 lists the same submissions with filters. Click **✎ Enter marks** (or a milestone in the marksheet), pick the
-milestone, type each student's marks (the dialog shows how many of that milestone's weeks each student submitted a
-task for) and **Save marks**: it is saved as a comment on the group's registration issue. The bot reacts 👍 when the
+milestone, type each student's marks (the dialog links each student's individual task and
+the group report for it) and **Save marks**: it is saved as a comment on the group's registration issue. The bot reacts 👍 when the
 marks are recorded (😕 if something needs fixing).
 
 Commands you can also type directly as comments:
@@ -120,27 +122,27 @@ Commands you can also type directly as comments:
 | Command | Effect |
 |---|---|
 | <pre>/marks milestone 1<br>22CE001: 8<br>22CE002: 7.5</pre> | SLA marks for milestone 1–5, one line per student (roll number or GitHub username), out of that milestone's maximum. Post on the group's registration issue (any of the group's issues works), on or after the milestone's start date. The latest entry for a student/milestone wins. `/marks week N` is no longer used — the bot explains this with 😕. |
-| <pre>/deadline week 3 2027-01-05</pre> | Week 3's deadline for this group (its group report and every member's individual task). Post on the group's registration issue (assessing teacher or admin); the latest one wins. `/deadline week 3 reset` goes back to the default (end of week + `graceDays`). The dashboard's **📅 Deadlines** card writes this for several groups at once. |
+| <pre>/deadline milestone 2 2027-01-15</pre> | M2's deadline for this group (its group report and every member's individual task). Post on the group's registration issue (assessing teacher or admin); the latest one wins. `/deadline milestone 2 reset` goes back to the milestone's last date. The dashboard's **📅 Deadlines** card writes this for several groups at once. |
 | `/approve` or `/revise` | Review decision (assessing teacher or coordinator only): *Approved* / *Needs revision*. The dashboard's **✎ Review** button writes this together with the remark. |
 | `/remark Good progress, add unit tests.` | Records a remark (multi-line allowed). Students are notified by GitHub. |
-| `/remove <reason>` | Removes a weekly or individual submission (assessing teacher or admin); the dashboard's **🗑 Remove** button writes this. The bot closes the issue as *not planned*, so it disappears from the dashboard, marksheet and PDFs; the student is emailed the reason and can submit again. Restore: an admin clicks **Reopen issue** on GitHub. |
+| `/remove <reason>` | Removes a group report or individual task (assessing teacher or admin); the dashboard's **🗑 Remove** button writes this. The bot closes the issue as *not planned*, so it disappears from the dashboard, marksheet and PDFs; the student is emailed the reason and can submit again. Restore: an admin clicks **Reopen issue** on GitHub. |
 | Close as **not planned** or add label `excluded` | Removes spam/duplicates from the dashboard. |
 
-**Deadlines.** Students never set deadlines. By default a week's group report and individual tasks are due at the
-end of the week plus `graceDays`. A teacher changes the deadline of any week for their own groups — an admin for any
-group — in **📅 Deadlines** (on the faculty dashboard; for admins also on the home page): pick the week, the date
-(the last day to submit) and the groups, then **Save deadline** (or **Back to default**). It is saved as a
-`/deadline week N YYYY-MM-DD` comment on each group's registration issue, so group members following the issue get
-an email. Students then see the new date on *My tasks*, and anything submitted after it is marked *Late* (reports
-already submitted are re-checked against the new deadline). The deadline can't be before the week starts.
+**Milestone dates.** The admin sets each milestone's first and last date, and what students should submit for it, for
+the whole class with **🎯 Edit milestones** (home page, or *✎ Edit milestones* on the **🎯 Milestones** card). The last
+date is the students' deadline and the assessment date. Milestones may share days, and there may be days between
+them. It is saved in `milestones` in `config.json`, and submissions already received are checked again.
 
-**Week schedule.** Each week normally runs 7 days from `semesterStart` (the last one to `semesterEnd`). The admin
-can set any week's dates for the whole class with **🗓 Week schedule** (on the home page and in **📅 Deadlines**),
-e.g. week 1 = 15 Dec – 23 Dec: a week set like this is **due on its last day**, unless its **Deadline**
-is changed there too (week 1 is due on 26 Dec), and the weeks after it follow on
-automatically (7 days each, due at the end + `graceDays`) until the next week that is set — so a holiday break is
-just a gap before the next set week. **↺** puts a week back to automatic. It is saved as `weekSchedule` in
-`config.json`; a teacher's own deadline for their groups (above) still wins for that group.
+**Deadlines for a group.** Students never set deadlines. A teacher can change a milestone's deadline for their own
+groups — an admin for any group — in **📅 Deadlines** (on the faculty dashboard; for admins also on the home page):
+pick the milestone, the date (the last day to submit) and the groups, then **Save deadline** (or **Back to the last
+date**). It is saved as a `/deadline milestone N YYYY-MM-DD` comment on each group's registration issue, so group
+members following the issue get an email. Students then see the new date on *My tasks*, and anything submitted after it
+is marked *Late* (reports already submitted are re-checked against the new deadline). The deadline can't be before the
+milestone starts. A deadline set here wins over the milestone's last date, also when the admin changes that date later.
+
+**Older records.** Until 24 December 2026 reports were weekly. Submissions and `/deadline` comments made for *week 1*
+then count for M1.
 
 **Who can do what:** marks and deadlines are accepted only from the group's assigned faculty, a coordinator, or the
 repository owner. Remarks can be added by any configured faculty or coordinator. On the dashboard (and in a
@@ -150,22 +152,22 @@ issues, so anyone who opens an issue on GitHub sees them all. Students' `/marks`
 `/remark` comments are ignored.
 
 Other pages: **Marks** (consolidated marksheet for all students, filter by faculty/group, CSV export),
-**Review** (reports awaiting remarks, needing attention, late, and marking problems — filter by faculty, type, week).
+**Review** (reports awaiting remarks, needing attention, late, and marking problems — filter by faculty, type, milestone).
 
 ## Progress reports (PDF)
 
 Every night (00:00 IST) the workflow renders PDF reports in the department format and publishes them as assets of
 the GitHub release **progress-reports**; the dashboard's **Reports** page links to them:
 
-- one per group: group details, the weekly table (date, activities, milestone, Git commit IDs, faculty remarks,
-  status), the SLA marks of every member (one per milestone), each member's individual progress, the
+- one per group: group details, its report for each milestone (date, activities, evidence, Git commit IDs, faculty
+  remarks, status), the SLA marks of every member (one per milestone), each member's individual progress, the
   milestones with their maximum marks and schedule,
   and signature blocks (`reportSignatures` in `config.json`);
 - one per student, a consolidated marksheet, and one file with all groups;
 - **Format K-6** (MSBTE Self Learning Assessment sheet) for the whole class.
 
-Until week 15 closes the reports are marked *Provisional — up to week N*; the first nightly run after the last
-week's due date produces the **final** reports. To regenerate immediately: *Actions → Sync reports & deploy
+Until the last milestone closes the reports are marked *Provisional — up to milestone N of 5*; the first nightly run
+after its last date produces the **final** reports. To regenerate immediately: *Actions → Sync reports & deploy
 dashboard → Run workflow* (keep "Generate PDF progress reports now" ticked). Any report can also be printed from
 the browser via **🖨 Print** (`print.html`).
 
@@ -188,7 +190,7 @@ roll numbers. **Save list** stores it in this repository as `students.csv` with 
 Once a list is uploaded it decides who is on the K-6 and how names are spelled.
 
 **Provisional → final.** The K-6 is sorted by **roll no.** and stamped *Provisional* (with the reason) until both:
-the last week has closed, and every student in the list has an enrolment and exam seat no. Then it is **final**, has no
+the last milestone has closed, and every student in the list has an enrolment and exam seat no. Then it is **final**, has no
 stamp, and is sorted by **exam seat no.** Print and Excel are final at once; the final PDF comes with the next
 nightly run (or *⟳ Regenerate PDFs now*).
 
@@ -198,13 +200,12 @@ Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 
 | Key | Meaning |
 |---|---|
-| `semesterStart`, `semesterEnd` | First day of week 1 and the last day of the semester (`YYYY-MM-DD`). Each week is 7 days; the last week runs until `semesterEnd`. A week's report is due at the end of its last day + `graceDays`. |
-| `weekSchedule` | Optional: the weeks the admin set, `[{ "week": 1, "start": "2026-12-15", "end": "2026-12-23" }, …]` (edited with **🗓 Week schedule** on the dashboard). A set week is due on its last day, or on its optional `"due"` date; the next weeks follow on from it. The rule is in `web/schedule.js`. |
-| `totalWeeks`, `graceDays`, `timezone` | Semester length, grace period (the default deadline is the end of the week + `graceDays`; `0` = due on the last day of the week, as now; teachers can change any week's deadline for their groups in **📅 Deadlines**), timezone used for deadlines. |
+| `semesterStart`, `semesterEnd` | First and last day of the semester (`YYYY-MM-DD`), shown on the pages and reports. |
+| `timezone` | Timezone used for deadlines (a deadline ends at midnight there). |
 | `faculty` | The assessing faculty: `{ "github": "username", "name": "Prof. Name", "groups": ["G01", "G02", …] }`. Replace the `FACULTY_n_GITHUB` placeholders with real GitHub usernames. |
 | `admins` | GitHub usernames of the admins (project coordinator, HOD): Admin login, can review and mark **any** group. (`coordinators` is accepted as an older name.) |
 | `finalMarksOutOf` | Total SLA marks (50). If it differs from the sum of the milestones' `maxMarks`, the total is scaled to it. |
-| `milestones` | The SLA milestones / assessment factors: `{ "name", "short", "maxMarks", "startDate", "endDate", "description" }` (dates `YYYY-MM-DD`). `description` is what students should submit for it — a list of points (`["…", "…"]`) or one text — shown in **🎯 Milestones** on the teachers' dashboards and on students' *My tasks*. The admin edits it on the dashboard with **🎯 Milestone descriptions** (home page) or **✎ Edit descriptions** (on the Milestones card): one point per line, saved into `config.json` changing only the milestone lines. Teachers give one mark per student per milestone, out of `maxMarks`, from `startDate`; after `endDate` an unmarked or unreported milestone shows as overdue. `short` is the column heading on the marksheet. The weekly report form lists them as "Name (15 Dec – 24 Dec)" — keep `.github/ISSUE_TEMPLATE/2-weekly-report.yml` in sync (a test checks it). |
+| `milestones` | The SLA milestones / assessment factors: `{ "name", "short", "maxMarks", "startDate", "endDate", "description" }` (dates `YYYY-MM-DD`). `endDate` is the deadline of the group report and the individual tasks, and the assessment date (the rules are in `web/schedule.js`). `description` is what students should submit for it — a list of points (`["…", "…"]`) or one text — shown in **🎯 Milestones** on the teachers' dashboards and on students' *My tasks*. The admin edits dates and descriptions on the dashboard with **🎯 Edit milestones**, which changes only the milestone lines. Teachers give one mark per student per milestone, out of `maxMarks`, from `startDate`; after `endDate` an unmarked or unreported milestone shows as overdue. `short` is the column heading on the marksheet. The two report forms in `.github/ISSUE_TEMPLATE/` list the milestones by number, name and marks (no dates) — keep them in sync when a name changes (a test checks it). |
 | `reportSignatures` | Signature lines printed at the bottom of PDF reports. |
 | `k6` | Format K-6 header: `institute` (code and name), `program`, `semester`, `subject`, `subjectTeacher`, `minimumMarks`. |
 | `institute`, `courseName`, `semester`, `academicYear` | Shown in the header. |
@@ -213,7 +214,7 @@ Edit **`config.json`** and commit — the dashboard rebuilds automatically:
 commits in private repos, create a fine-grained token with *Contents: read* on those repos and save it
 as the repository secret `VERIFY_TOKEN` (*Settings → Secrets and variables → Actions*).
 
-**Labels** (`weekly-report`, `verified`, `needs-attention`, `reviewed`, `late`, …) are created and kept
+**Labels** (`group-report`, `individual-report`, `verified`, `needs-attention`, `reviewed`, `late`, …) are created and kept
 in sync automatically, so you can also filter reports directly in the GitHub Issues tab.
 
 The sync runs on every issue/comment event, on every push, nightly at 00:00 IST, and manually via
@@ -246,7 +247,7 @@ new batch in a fresh copy — students keep the same dashboard link.
    code, forms and automation but none of the old submissions.
 5. In the new repository: **Settings → Pages → Source: GitHub Actions**.
 6. Edit **`config.json`**: `semesterStart`, `semesterEnd`, `academicYear`, the `faculty` list with group
-   allocation, `admins`, and milestones if they change. Commit — the dashboard is live again at
+   allocation, `admins`, and the dates of the `milestones`. Commit — the dashboard is live again at
    `https://drpdpco.github.io/cpe-progress/`.
 7. New groups register as before. Faculty keep their GitHub accounts and sign-in keys.
 
@@ -269,7 +270,7 @@ npm run serve                 # http://localhost:5173  (add ?demo for sample dat
 
 | Path | Purpose |
 |---|---|
-| `.github/ISSUE_TEMPLATE/` | Registration, weekly and individual report forms |
+| `.github/ISSUE_TEMPLATE/` | Registration, group report and individual task forms |
 | `.github/workflows/sync-and-deploy.yml` | Verifies, labels, builds and deploys |
 | `scripts/lib/core.js` | Pure parsing/validation/dataset logic (tested) |
 | `scripts/sync.js` | GitHub API sync: verification comments, labels, `data.json` |

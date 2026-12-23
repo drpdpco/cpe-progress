@@ -6,7 +6,7 @@ const core = require('../scripts/lib/core');
 const K6 = require('../web/k6.js');
 
 const config = {
-  academicYear: '2026-27', semester: 'VI', semesterStart: '2027-01-04', totalWeeks: 15, finalMarksOutOf: 15,
+  academicYear: '2026-27', semester: 'VI', semesterStart: '2027-01-04', finalMarksOutOf: 15,
   faculty: [{ github: 'ProfA', name: 'Prof. A', groups: ['G01'] }, { github: 'profb', name: 'Prof. B', groups: ['G02'] }],
   milestones: [{ name: 'Survey', maxMarks: 5, startDate: '2027-01-04', endDate: '2027-01-15' }, { name: 'Design', maxMarks: 10, startDate: '2027-01-18', endDate: '2027-01-29' }],
   k6: { institute: '0024, Test Polytechnic', subject: 'CPE - 316004', subjectTeacher: 'Prof. C', minimumMarks: 20 },
@@ -16,13 +16,12 @@ const groups = () => [
   { id: 'G02', faculty: { github: 'profb', name: 'Prof. B' }, members: [{ roll: '5', name: 'Bob', github: 'bob' }] },
 ];
 const base = {
-  config, generatedAt: '2027-04-05T10:00:00Z', repo: 'o/r', currentWeek: 15, semesterComplete: true,
+  config, generatedAt: '2027-04-05T10:00:00Z', repo: 'o/r', currentMilestone: 2, semesterComplete: true,
   reports: [
-    { type: 'weekly', groupId: 'G01', week: 2, milestone: 'Survey' },
-    { type: 'weekly', groupId: 'G01', week: 1, milestone: 'Survey' },
-    { type: 'weekly', groupId: 'G01', week: 4, milestone: 'Design', duplicate: true },
-    { type: 'individual', groupId: 'G01', week: 3, milestone: 'Design' },
-    { type: 'weekly', groupId: 'G02', week: 3, milestone: 'Design' },
+    { type: 'group', groupId: 'G01', milestone: 1 },
+    { type: 'group', groupId: 'G01', milestone: 2, duplicate: true },
+    { type: 'individual', groupId: 'G01', milestone: 2 },
+    { type: 'group', groupId: 'G02', milestone: 2 },
   ],
   marks: [{ student: 'zed', milestone: 1, value: 4 }, { student: 'zed', milestone: 2, value: 7.5 }, { student: 'amy', milestone: 2, value: 9 }],
 };
@@ -112,9 +111,9 @@ test('K-6 with the uploaded list: list names, unregistered students included, fi
   assert.equal(sh.rows[3].marks, 11.5);
 
   // still running → provisional and by roll no., even with every number present
-  const running = K6.sheet(withList(list, { semesterComplete: false, currentWeek: 9 }));
+  const running = K6.sheet(withList(list, { semesterComplete: false, currentMilestone: 2 }));
   assert.equal(running.final, false);
-  assert.equal(running.status, 'Provisional — up to week 9 of 15');
+  assert.equal(running.status, 'Provisional — up to milestone 2 of 2');
   assert.deepEqual(running.rows.map((r) => r.roll), ['02', '5', '7', '10']);
 
   // semester over but a seat no. missing → provisional, by roll no.
@@ -125,12 +124,12 @@ test('K-6 with the uploaded list: list names, unregistered students included, fi
 });
 
 test('K-6 print view and Excel: header from config, escaped, one sheet with print titles', () => {
-  const ds = withList([{ roll: '2', name: 'Amy & Co', enrolment: 'E2', seat: 'S2' }], { semesterComplete: false, currentWeek: 6 });
+  const ds = withList([{ roll: '2', name: 'Amy & Co', enrolment: 'E2', seat: 'S2' }], { semesterComplete: false, currentMilestone: 1 });
   const h = K6.html(ds);
   assert.match(h, /Amy &amp; Co/);
   assert.match(h, /Institute Code and Name : 0024, Test Polytechnic/);
   assert.match(h, /Subject Teacher : Prof\. C/);
-  assert.match(h, /Provisional — up to week 6 of 15/);
+  assert.match(h, /Provisional — up to milestone 1 of 2/);
   assert.match(h, /<th class="act">Survey \(05\)<\/th><th class="act">Design \(10\)<\/th>/);
   assert.match(h, /<td>9<\/td><td><strong>9<\/strong><\/td>/);
   assert.match(h, /SLA Marks according to LE scheme<br>\(15\)/);
@@ -147,7 +146,7 @@ test('K-6 print view and Excel: header from config, escaped, one sheet with prin
   assert.match(s1, /<c r="G10" s="\d+"><v>9<\/v><\/c>/); // total, after the 2 activities
   assert.match(s1, /Survey \(05\)/);
   assert.match(s1, /<mergeCell ref="E8:F8"\/>/);
-  assert.match(s1, /Provisional — up to week 6 of 15/);
+  assert.match(s1, /Provisional — up to milestone 1 of 2/);
 });
 
 test('student list: CSV and Excel uploads, heading row found anywhere, list ends at the first empty row', async () => {

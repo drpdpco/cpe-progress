@@ -23,16 +23,19 @@ const hex = (n) => Array.from({ length: n }, () => '0123456789abcdef'[Math.floor
 const DAY = 864e5;
 
 const now = new Date();
-const startMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (8 * 7 + 3) * DAY;
-// The demo semester starts ~8 weeks ago; move the milestone dates by the same amount.
-const shift = startMs - Date.parse(`${baseConfig.semesterStart}T00:00:00Z`);
-const moved = (iso) => (iso ? new Date(Date.parse(`${iso}T00:00:00Z`) + shift).toISOString().slice(0, 10) : iso);
+const dayMs = (iso) => Date.parse(`${iso}T00:00:00Z`);
+// Move the real semester so that today falls a little past the middle of the third milestone: two are over,
+// one is running and two are still to come.
+const mid = baseConfig.milestones[2];
+const shift = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  - (dayMs(mid.startDate) + Math.round(((dayMs(mid.endDate) - dayMs(mid.startDate)) / DAY) * 0.6) * DAY);
+const moved = (iso) => new Date(dayMs(iso) + shift).toISOString().slice(0, 10);
+const startMs = dayMs(baseConfig.semesterStart) + shift;
 const config = {
   ...baseConfig,
-  semesterStart: new Date(startMs).toISOString().slice(0, 10),
-  semesterEnd: baseConfig.weekSchedule && baseConfig.weekSchedule.length ? moved(baseConfig.semesterEnd) : new Date(startMs + (7 * baseConfig.totalWeeks - 1) * DAY).toISOString().slice(0, 10),
-  milestones: baseConfig.milestones.map((m) => (typeof m === 'string' ? m : { ...m, startDate: moved(m.startDate), endDate: moved(m.endDate) })),
-  weekSchedule: (baseConfig.weekSchedule || []).map((x) => ({ ...x, start: moved(x.start), end: moved(x.end), ...(x.due ? { due: moved(x.due) } : {}) })),
+  semesterStart: moved(baseConfig.semesterStart),
+  semesterEnd: moved(baseConfig.semesterEnd),
+  milestones: baseConfig.milestones.map((m) => ({ ...m, startDate: moved(m.startDate), endDate: moved(m.endDate) })),
   admins: ['hod-demo'],
   faculty: [
     { github: 'kulkarni-demo', name: 'Prof. S. Kulkarni', groups: ['G01', 'G02', 'G03', 'G04'] },
@@ -42,11 +45,10 @@ const config = {
   ],
 };
 const MSL = core.milestoneList(config);
-const MS = MSL.map((m) => m.name);
-// activity text per milestone (index into ACTIVITY)
+// What each milestone's reports talk about (index into ACTIVITY)
 const ACT_OF = [0, 1, 2, 5, 8];
 const facultyOf = (gid) => config.faculty.find((f) => f.groups.includes(gid));
-const curWeek = core.currentWeek(config, now);
+const today = now.toISOString().slice(0, 10);
 
 const FIRST = ['Aarav', 'Diya', 'Vivaan', 'Ananya', 'Aditya', 'Isha', 'Kabir', 'Meera', 'Arjun', 'Saanvi', 'Rohan', 'Kavya', 'Ishaan', 'Riya', 'Yash', 'Pooja', 'Om', 'Sneha', 'Harsh', 'Nidhi', 'Dev', 'Tanvi', 'Neel', 'Krisha', 'Parth', 'Jiya', 'Manav', 'Hetvi', 'Rudra', 'Aditi', 'Jay', 'Khushi'];
 const LAST = ['Patel', 'Shah', 'Mehta', 'Desai', 'Joshi', 'Trivedi', 'Pandya', 'Bhatt', 'Kulkarni', 'Iyer', 'Rao', 'Nair', 'Chauhan', 'Parmar', 'Solanki', 'Vyas'];
@@ -86,9 +88,9 @@ const ACTIVITY = [
 ];
 const REMARKS = ['Good progress. Keep the commit history granular and meaningful.', 'Literature survey is thin — add at least 5 recent IEEE papers.',
   'Well-structured SRS. Add measurable non-functional requirements.', 'Diagrams look good; correct the cardinality in the ER diagram.',
-  'Commit messages are vague. Follow the "verb + what" convention.', 'Excellent work this week. Demo the module in the next review.',
+  'Commit messages are vague. Follow the "verb + what" convention.', 'Excellent work. Demo the module in the next review.',
   'Work distribution seems uneven — ensure every member commits code.', 'Please attach test results / screenshots in the next report.',
-  'Submitted late. Adhere to the weekly deadline.', 'Integration approach is sound. Plan for load testing.'];
+  'Submitted late. Keep to the milestone deadline.', 'Integration approach is sound. Plan for load testing.'];
 
 const issues = [];
 const comments = [];
@@ -127,46 +129,38 @@ const groups = PROJECTS.map(([title, domain], gi) => {
   }, members[0].github, startMs + (gi % 3) * DAY + 10 * 3600e3);
   return { id, title, members, reg, fac: facultyOf(id).github, diligence: 0.72 + rand() * 0.26, skill: members.map(() => 5.5 + rand() * 3.5) };
 });
-mkComment(groups[0].reg, groups[0].fac, '/remark Project approved. Scope is appropriate for a 15-week capstone.', startMs + 4 * DAY);
-mkComment(groups[4].reg, groups[4].fac, '/remark Approved. Procure the hardware (sensors, ESP32) before week 4.', startMs + 4 * DAY);
+mkComment(groups[0].reg, groups[0].fac, '/remark Project approved. Scope is appropriate for a one-semester capstone.', startMs + 4 * DAY);
+mkComment(groups[4].reg, groups[4].fac, '/remark Approved. Procure the hardware (sensors, ESP32) before M3 starts.', startMs + 4 * DAY);
 
 for (const g of groups) {
-  for (let w = 1; w <= curWeek; w++) {
-    // the week's last day and deadline follow the week schedule (web/schedule.js)
-    const weekEnd = Date.parse(`${core.weekRange(config, w).end}T00:00:00Z`);
-    const dueEnd = Date.parse(`${core.weekDueDate(config, w)}T00:00:00Z`);
-    const isCurrent = w === curWeek;
-    if (isCurrent && rand() < 0.5) continue; // current week: only some groups have submitted yet
-    if (!isCurrent && rand() > g.diligence + 0.08) continue; // missed week
-    const late = !isCurrent && rand() < 0.13;
-    const created = late ? dueEnd + (1 + Math.floor(rand() * 3)) * DAY + 5 * 3600e3 : weekEnd - Math.floor(rand() * 3) * DAY + 15 * 3600e3;
-    // milestone being worked on this week, and the one (if any) whose planned window ends now (sometimes a week late)
-    const cur = Math.max(0, MSL.findIndex((m) => w >= m.from && w <= m.to));
-    const mIdx = ACT_OF[cur] ?? 0;
-    const g0 = g.done || (g.done = new Set());
-    const finishing = MSL.findIndex((m, i) => !g0.has(i) && (w === m.to || (w === m.to + 1 && rand() < 0.9)) && rand() < 0.88);
-    if (finishing > -1) g0.add(finishing);
-    const milestone = finishing > -1 ? core.milestoneOption(MSL[finishing]) : 'No new milestone this week';
+  for (const ms of MSL.filter((m) => m.start <= today)) {
+    const running = ms.end >= today;
+    if (running && rand() < 0.5) continue; // the milestone running now: only some groups have submitted yet
+    if (!running && rand() > g.diligence + 0.08) continue; // missed milestone
+    const late = !running && rand() < 0.13;
+    const end = dayMs(ms.end);
+    const created = late ? end + (1 + Math.floor(rand() * 3)) * DAY + 5 * 3600e3
+      : running ? now.getTime() - (1 + Math.floor(rand() * 6)) * DAY : end - Math.floor(rand() * 4) * DAY + 9 * 3600e3;
+    const act = ACTIVITY[ACT_OF[ms.n - 1] ?? 0];
     const shas = Array.from({ length: 1 + Math.floor(rand() * 3) }, () => hex(40));
-    const submitter = g.id === 'G03' && w === 4 ? 'outsider-demo' : pick(g.members).github;
-    const reportDate = new Date(Math.min(created, weekEnd)).toISOString().slice(0, 10);
+    const submitter = g.id === 'G03' && ms.n === 2 ? 'outsider-demo' : pick(g.members).github;
     const fields = {
-      group_number: g.id, week_number: String(w), report_date: reportDate,
-      activities_completed: ACTIVITY[mIdx].map((a) => `- ${a}`).join('\n'),
-      milestone_achieved: milestone,
-      milestone_details: milestone.startsWith('No') ? '' : `Completed "${core.normalizeMilestone(milestone)}" and reviewed it with the guide.`,
+      group_number: g.id, milestone_number: `M${ms.n} · ${ms.name}`, report_date: new Date(created).toISOString().slice(0, 10),
+      activities_completed: act.map((a) => `- ${a}`).join('\n'),
+      milestone_details: `Completed "${ms.name}" and reviewed it with the guide.`,
       git_commit_ids: shas.map((s) => s.slice(0, rand() < 0.5 ? 7 : 40)).join('\n'),
       declaration: '- [X] This report was discussed and agreed upon by all group members.',
     };
-    const issue = mkIssue('weekly', `[Weekly] ${g.id} · Week ${w}`, fields, submitter, created);
+    const title = `[Group report] ${g.id} · M${ms.n}`;
+    const issue = mkIssue('group', title, fields, submitter, created);
     issue._shas = shas;
-    // Group report lock: a second member of G02 also submits week 3 a few hours later; the bot does not count it.
-    if (g.id === 'G02' && w === 3) {
+    // Group report lock: a second member of G02 also submits M2 a few hours later; the bot does not count it.
+    if (g.id === 'G02' && ms.n === 2) {
       const other = g.members.find((x) => x.github !== submitter);
-      if (other) mkIssue('weekly', `[Weekly] ${g.id} · Week ${w}`, fields, other.github, created + 3 * 3600e3)._shas = shas;
+      if (other) mkIssue('group', title, fields, other.github, created + 3 * 3600e3)._shas = shas;
     }
-    issue._bad = g.id === 'G06' && w === 2;
-    if (!isCurrent && rand() < 0.72) {
+    issue._bad = g.id === 'G06' && ms.n === 2;
+    if (!running && rand() < 0.72) {
       const text = late ? REMARKS[8] : pick(REMARKS);
       const decision = rand() < 0.1 ? '/revise' : '/approve';
       mkComment(issue, g.fac, `${decision}\n/remark ${decision === '/revise' ? 'Commit IDs do not match the activities. Update the report.' : text}`, created + (1 + Math.floor(rand() * 3)) * DAY);
@@ -174,28 +168,29 @@ for (const g of groups) {
     if (rand() < 0.15) mkComment(issue, pick(g.members).github, 'Updated the commit list as discussed in the review.', created + 2 * 3600e3, 'NONE');
 
     for (const m of g.members) {
-      if (rand() > (isCurrent ? 0.4 : g.diligence - 0.05)) continue;
+      if (rand() > (running ? 0.4 : g.diligence - 0.05)) continue;
       const icreated = created - Math.floor(rand() * 2) * DAY + Math.floor(rand() * 6) * 3600e3;
       const ishas = Array.from({ length: 1 + Math.floor(rand() * 2) }, () => hex(40));
-      const ii = mkIssue('individual', `[Individual] ${g.id} · Week ${w} · ${m.name}`, {
-        group_number: g.id, student_name: m.name, roll_number: m.roll, week_number: String(w), report_date: new Date(Math.min(icreated, weekEnd)).toISOString().slice(0, 10),
-        tasks_completed: `- ${pick(ACTIVITY[mIdx])}\n- Reviewed teammates' pull requests`,
+      const ii = mkIssue('individual', `[Individual] ${g.id} · M${ms.n} · ${m.name}`, {
+        group_number: g.id, student_name: m.name, roll_number: m.roll, milestone_number: `M${ms.n} · ${ms.name}`, report_date: new Date(icreated).toISOString().slice(0, 10),
+        tasks_completed: `- ${pick(act)}\n- Reviewed teammates' pull requests`,
         module_or_contribution_area: pick(['Front-end', 'Back-end API', 'Database', 'ML model', 'Testing', 'Documentation', 'Hardware / IoT']),
         git_commit_ids: ishas.map((s) => s.slice(0, 7)).join(', '), hours_spent: String(4 + Math.floor(rand() * 10)),
       }, m.github, icreated);
       ii._shas = ishas;
-      if (!isCurrent && rand() < 0.75) {
+      if (!running && rand() < 0.75) {
         const rev = rand() < 0.12;
         mkComment(ii, g.fac, rev ? '/revise\n/remark Describe the tasks in more detail and add your own commit IDs.' : `/approve${rand() < 0.4 ? `\n/remark ${pick(REMARKS)}` : ''}`, icreated + 2 * DAY);
       }
       ii._member = m;
+      ii._ms = ms.n;
     }
   }
 }
 
 // SLA marks: one "/marks milestone N" comment per group on its registration issue, for each milestone whose
 // marking has opened — nearly all closed milestones are marked, about half of the one open now.
-// A student's mark follows their skill and how many of the milestone's weeks they submitted a task for.
+// A student's mark follows their skill and whether they submitted their task for the milestone.
 const nowMs = now.getTime();
 for (const g of groups) {
   for (const ms of MSL.filter((m) => m.max > 0)) {
@@ -204,10 +199,8 @@ for (const g of groups) {
     if (opens > nowMs) continue;
     const over = ends < nowMs;
     if (rand() > (over ? 0.93 : 0.5)) continue;
-    const wks = Array.from({ length: ms.to - ms.from + 1 }, (_, i) => ms.from + i).filter((w) => w <= curWeek);
     const lines = g.members.map((m, k) => {
-      const did = wks.filter((w) => issues.some((i) => i._member === m && i.title.startsWith(`[Individual] ${g.id} · Week ${w} `))).length;
-      const share = wks.length ? did / wks.length : 1;
+      const share = issues.some((i) => i._member === m && i._ms === ms.n) ? 1 : 0.4;
       const v = ms.max * (0.3 + 0.7 * share) * (g.skill[k] / 9) + (rand() - 0.5) * ms.max * 0.1;
       return `${m.roll}: ${Math.max(0, Math.min(ms.max, Math.round(v * 2) / 2))}`;
     });
@@ -216,19 +209,18 @@ for (const g of groups) {
   }
 }
 // A few deliberate mistakes so the "Marking problems" list has something to show.
-mkComment(groups[1].reg, groups[6].fac, `/marks milestone 1\n${groups[1].members[0].roll}: 9`, startMs + 12 * DAY);
-mkComment(groups[9].reg, groups[9].fac, `/marks milestone 2\n${groups[9].members[0].roll}: 4\n22CE999: 3`, startMs + 26 * DAY);
-mkComment(groups[4].reg, groups[4].fac, `/marks week 3\n${groups[4].members[0].roll}: 8`, startMs + 23 * DAY);
+mkComment(groups[1].reg, groups[6].fac, `/marks milestone 1\n${groups[1].members[0].roll}: 9`, dayMs(MSL[0].end) + DAY);
+mkComment(groups[9].reg, groups[9].fac, `/marks milestone 2\n${groups[9].members[0].roll}: 4\n22CE999: 3`, dayMs(MSL[1].end) + DAY);
+mkComment(groups[4].reg, groups[4].fac, `/marks week 3\n${groups[4].members[0].roll}: 8`, dayMs(MSL[1].end));
 
-// Deadlines: Prof. Kulkarni gave her groups 3 more days for week 6 and set week 10's deadline ahead of time;
-// one comment by another teacher has a date before the week starts (shown under marking problems).
+// Deadlines: Prof. Kulkarni gave these groups 3 more days for M2 and set M4's deadline ahead of time;
+// one comment by another teacher has a date before the milestone starts (shown under marking problems).
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
-const defaultDueMs = (w) => Date.parse(`${core.weekDueDate(config, w)}T00:00:00Z`);
 for (const g of groups.filter((x) => x.fac === 'kulkarni-demo')) {
-  mkComment(g.reg, g.fac, `/deadline week 6 ${isoDay(defaultDueMs(6) + 3 * DAY)}\nWeek 6 deadline extended by 3 days.`, startMs + 40 * DAY);
-  mkComment(g.reg, g.fac, `/deadline week 10 ${isoDay(defaultDueMs(10) - DAY)}\nWeek 10 deadline: one day earlier than usual.`, nowMs - 2 * DAY);
+  mkComment(g.reg, g.fac, `/deadline milestone 2 ${isoDay(dayMs(MSL[1].end) + 3 * DAY)}\nM2 deadline extended by 3 days.`, dayMs(MSL[1].end) - 2 * DAY);
+  mkComment(g.reg, g.fac, `/deadline milestone 4 ${isoDay(dayMs(MSL[3].end) - DAY)}\nM4 deadline: one day earlier than the last date.`, now.getTime() - 2 * DAY);
 }
-mkComment(groups[5].reg, groups[5].fac, `/deadline week 7 ${isoDay(startMs + 20 * DAY)}`, startMs + 44 * DAY);
+mkComment(groups[5].reg, groups[5].fac, `/deadline milestone 3 ${isoDay(startMs + 20 * DAY)}`, dayMs(MSL[1].end) + 2 * DAY);
 
 // Pass 1: build to learn verify hashes; then fabricate bot verification comments; pass 2: final.
 const repo = process.env.GITHUB_REPOSITORY || 'sample/capstone-progress';
@@ -244,7 +236,7 @@ for (const r of first.reports) {
     commits: r.commitIds.map((input, k) => (src._bad && k === 0
       ? { input, sha: input, short: input.slice(0, 7), status: 'not-found', url: null }
       : { input, sha: shaFor(input), short: input.slice(0, 7), status: 'verified', message: pick(COMMIT_MSGS), author: r.studentName || pick(g ? g.members : [{ name: 'Student' }]).name, date: r.createdAt, url: null })),
-    activity: r.type === 'weekly' ? 3 + Math.floor(rand() * 25) : 1 + Math.floor(rand() * 8),
+    activity: r.type === 'group' ? 3 + Math.floor(rand() * 25) : 1 + Math.floor(rand() * 8),
   };
   mkComment(src, core.DEFAULT_BOT, core.renderBotComment(r, g, v, config), Date.parse(r.createdAt) + 60e3, 'NONE');
 }
@@ -256,4 +248,4 @@ for (const r of ds.reports) delete r.verifyHash;
 delete ds._reactions;
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 fs.writeFileSync(out, JSON.stringify(ds));
-console.log(`Sample data: ${ds.groups.length} groups, ${ds.reports.length} reports, ${ds.marks.length} marks (${ds.markIssues.length} problems), current week ${ds.currentWeek} -> ${out}`);
+console.log(`Sample data: ${ds.groups.length} groups, ${ds.reports.length} reports, ${ds.marks.length} marks (${ds.markIssues.length} problems), current milestone M${ds.currentMilestone} -> ${out}`);

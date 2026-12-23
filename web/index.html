@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Capstone Progress Tracker · Computer Engineering</title>
-  <meta name="description" content="Weekly capstone project progress reports — group and individual submissions, verified Git commits and faculty remarks.">
+  <meta name="description" content="Capstone project progress reports for each milestone — group and individual submissions, verified Git commits and faculty remarks.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f4fd1'/%3E%3Cpath d='M9 22V10m0 0h7a4 4 0 010 8H9m7 0l5 4' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
   <script>
@@ -92,11 +92,11 @@
     <form method="dialog" id="remove-form">
       <h3>🗑 Remove submission</h3>
       <p class="muted small" id="remove-target"></p>
-      <p class="small">The submission disappears from the dashboard, marksheet and PDF reports, and the student is emailed your reason. The student can then submit this week again. An admin can restore it on GitHub with <em>Reopen issue</em>.</p>
+      <p class="small">The submission disappears from the dashboard, marksheet and PDF reports, and the student is emailed your reason. The student can then submit this milestone again. An admin can restore it on GitHub with <em>Reopen issue</em>.</p>
       <label for="remove-reason">Reason (the student will see this)</label>
       <div class="quick-reasons" id="remove-quick">
         <button type="button" class="btn sm" data-reason="Duplicate submission">Duplicate</button>
-        <button type="button" class="btn sm" data-reason="Submitted for the wrong week">Wrong week</button>
+        <button type="button" class="btn sm" data-reason="Submitted for the wrong milestone">Wrong milestone</button>
         <button type="button" class="btn sm" data-reason="Submitted in the wrong group">Wrong group</button>
         <button type="button" class="btn sm" data-reason="Not the student's own work">Not own work</button>
         <button type="button" class="btn sm" data-reason="Test submission">Test submission</button>
@@ -123,29 +123,16 @@
     </form>
   </dialog>
 
-  <dialog id="wk-dialog" class="dialog wide wk-dialog">
-    <form method="dialog" id="wk-form">
-      <h3>🗓 Week schedule</h3>
-      <p class="small">The dates of each week, the same for every group. Change a week's first or last day to set it — a week you set is <strong>due on its last day</strong>, unless you also change its <strong>Deadline</strong>. The weeks after it follow on automatically (7 days each) until the next week you set, so you can also leave a gap for a holiday break. <strong>↺</strong> puts a week back to automatic.</p>
-      <div class="table-wrap wk-wrap"><table class="data" id="wk-table"></table></div>
-      <div id="wk-problems"></div>
-      <p class="muted small" style="margin:0">Saved in <code>config.json</code> in the tracker repository under your account (only the week schedule changes). Teachers' own deadlines for their groups stay as they are. Everyone sees the new dates in about 3 minutes, and reports already submitted are checked again against the new deadlines.</p>
-      <div class="dialog-actions">
-        <button type="button" class="btn" id="wk-cancel">Cancel</button>
-        <button type="submit" class="btn primary" id="wk-go">Save schedule</button>
-      </div>
-    </form>
-  </dialog>
-
   <dialog id="ms-dialog" class="dialog wide">
     <form method="dialog" id="ms-form">
-      <h3>🎯 Milestone descriptions</h3>
-      <p class="small">What students should submit for each milestone. Teachers see it in <strong>🎯 Milestones</strong> on their dashboard, students on <em>My tasks</em>. Write <strong>one point per line</strong>; leave a box empty for no description.</p>
+      <h3>🎯 Edit milestones</h3>
+      <p class="small">The same for every group. The <strong>last date</strong> is both the deadline for students and the day teachers assess the milestone. Under <strong>What students should submit</strong> write one point per line; leave it empty for no description.</p>
       <div id="ms-fields"></div>
-      <p class="muted small" style="margin:0">Saved in <code>config.json</code> in the tracker repository under your account (only the milestone lines change). Like the rest of the repository it is public. Teachers and students see it in about 3 minutes.</p>
+      <div id="ms-problems"></div>
+      <p class="muted small" style="margin:0">Saved in <code>config.json</code> in the tracker repository under your account (only the milestone lines change). Like the rest of the repository it is public. Teachers and students see it in about 3 minutes, and submissions already received are checked again against the new dates.</p>
       <div class="dialog-actions">
         <button type="button" class="btn" id="ms-cancel">Cancel</button>
-        <button type="submit" class="btn primary" id="ms-go">Save descriptions</button>
+        <button type="submit" class="btn primary" id="ms-go">Save milestones</button>
       </div>
     </form>
   </dialog>
@@ -182,7 +169,7 @@
       <p class="muted small" id="marks-sub"></p>
       <div class="field" style="max-width:520px"><label for="marks-ms">Milestone (SLA factor)</label><select id="marks-ms"></select></div>
       <p class="small" id="marks-work" style="margin:0 0 8px"></p>
-      <table class="data marks-input"><thead><tr><th>Roll no.</th><th>Student</th><th>Individual tasks in these weeks</th><th class="num">Marks</th></tr></thead><tbody id="marks-rows"></tbody></table>
+      <table class="data marks-input"><thead><tr><th>Roll no.</th><th>Student</th><th>Individual task</th><th class="num">Marks</th></tr></thead><tbody id="marks-rows"></tbody></table>
       <div class="preview-box">
         <span class="muted small" id="marks-hint"></span>
         <pre id="marks-preview"></pre>

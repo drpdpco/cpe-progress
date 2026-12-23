@@ -153,9 +153,9 @@ async function main() {
     server.close();
     try { fs.rmSync(chrome.userDir, { recursive: true, force: true }); } catch { /* temp dir */ }
   }
-  const manifest = { generatedAt: new Date().toISOString(), dataGeneratedAt: ds.generatedAt, final: !!ds.semesterComplete, week: ds.currentWeek, files: done };
+  const manifest = { generatedAt: new Date().toISOString(), dataGeneratedAt: ds.generatedAt, final: !!ds.semesterComplete, milestone: ds.currentMilestone, files: done };
   fs.writeFileSync(path.join(out, 'reports.json'), JSON.stringify(manifest, null, 1));
-  console.log(`\nGenerated ${done.length} PDFs (${manifest.final ? 'final' : `provisional, week ${manifest.week}`}) in ${out}`);
+  console.log(`\nGenerated ${done.length} PDFs (${manifest.final ? 'final' : `provisional, up to M${manifest.milestone}`}) in ${out}`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

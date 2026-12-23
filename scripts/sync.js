@@ -19,8 +19,8 @@ const { GitHub } = require('./lib/github');
 
 const LABEL_DEFS = {
   'group-registration': ['1d76db', 'Capstone group registration'],
-  'weekly-report': ['0e8a16', 'Weekly group progress report'],
-  'individual-report': ['5319e7', 'Individual student progress report'],
+  'group-report': ['0e8a16', 'Group report for a milestone'],
+  'individual-report': ['5319e7', 'Individual student task for a milestone'],
   verified: ['2da44e', 'All commit IDs verified'],
   'needs-attention': ['d93f0b', 'Automated checks found a problem'],
   reviewed: ['8250df', 'Faculty remark recorded'],
@@ -41,7 +41,7 @@ function args() {
   return out;
 }
 
-async function verifyReport(gh, report, group, repoCache) {
+async function verifyReport(gh, report, group, repoCache, config) {
   const v = { hash: report.verifyHash, checkedAt: new Date().toISOString(), repo: null, repoStatus: 'none', commits: [], activity: null };
   const unverifiable = (status) => report.commitIds.map((id) => ({ input: id, sha: id, short: id.slice(0, 7), status, url: null }));
   if (!group || !group.repo) { v.commits = unverifiable('unverifiable'); return v; }
@@ -78,9 +78,11 @@ async function verifyReport(gh, report, group, repoCache) {
     }
   }
 
-  const ref = report.date ? Date.parse(`${report.date}T23:59:59Z`) : Date.parse(report.createdAt);
-  const since = new Date(ref - 7 * 864e5).toISOString();
-  const until = new Date(ref).toISOString();
+  // Commits since the milestone started, up to the report date.
+  const ms = core.milestoneOf(config, report.milestone);
+  if (!ms || !ms.start) return v;
+  const since = new Date(Date.parse(`${ms.start}T00:00:00${config.timezone || 'Z'}`)).toISOString();
+  const until = new Date(Date.parse(report.date ? `${report.date}T23:59:59${config.timezone || 'Z'}` : report.createdAt)).toISOString();
   let q = `/repos/${info.fullName}/commits?since=${since}&until=${until}&per_page=100`;
   if (report.type === 'individual') q += `&author=${encodeURIComponent(report.author)}`;
   const act = await gh.request('GET', q);
@@ -90,6 +92,13 @@ async function verifyReport(gh, report, group, repoCache) {
 
 async function ensureLabels(gh, repo) {
   const existing = new Set((await gh.paginate(`/repos/${repo}/labels`)).map((l) => l.name.toLowerCase()));
+  // Group reports used to be weekly: rename their label once, which keeps it on the reports that have it.
+  const { group } = core.TYPE_LABELS;
+  if (existing.has(core.OLD_GROUP_LABEL) && !existing.has(group)) {
+    const [color, description] = LABEL_DEFS[group];
+    const res = await gh.request('PATCH', `/repos/${repo}/labels/${core.OLD_GROUP_LABEL}`, { new_name: group, color, description });
+    if (res.status === 200) { existing.add(group); console.log(`Renamed the label ${core.OLD_GROUP_LABEL} to ${group}`); }
+  }
   for (const [name, [color, description]] of Object.entries(LABEL_DEFS)) {
     if (!existing.has(name)) await gh.request('POST', `/repos/${repo}/labels`, { name, color, description });
   }
@@ -153,7 +162,7 @@ async function main() {
   for (const r of ds.reports) {
     if (r.checked || verified >= MAX_VERIFY) continue;
     const g = groupMap.get(r.groupId);
-    const v = await verifyReport(vgh, r, g, repoCache);
+    const v = await verifyReport(vgh, r, g, repoCache, config);
     const body = core.renderBotComment(r, g, v, config);
     const existing = core.findBotComment(byIssue.get(r.issue) || [], botLogin);
     if (!dry) {
@@ -165,7 +174,7 @@ async function main() {
     if (existing) Object.assign(existing, { body });
     else comments.push(fake);
     verified++;
-    console.log(`  verified #${r.issue} (${r.type} ${r.groupId} week ${r.week}) -> ${v.commits.map((c) => c.status).join(', ') || 'no commits'}`);
+    console.log(`  verified #${r.issue} (${r.type} ${r.groupId} M${r.milestone}) -> ${v.commits.map((c) => c.status).join(', ') || 'no commits'}`);
   }
   if (verified) ds = core.buildDataset({ issues, comments, config, repo, botLogin, students });
 
@@ -191,7 +200,7 @@ async function main() {
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   fs.writeFileSync(out, JSON.stringify(ds, null, 1));
 
-  const summary = `Groups: ${ds.groups.length} · Weekly reports: ${ds.reports.filter((r) => r.type === 'weekly').length} · ` +
+  const summary = `Groups: ${ds.groups.length} · Group reports: ${ds.reports.filter((r) => r.type === 'group').length} · ` +
     `Individual reports: ${ds.reports.filter((r) => r.type === 'individual').length} · Newly verified: ${verified} · ` +
     `Removed: ${removals.length} · K-6 student list: ${ds.studentList ? `${ds.studentList.matched}/${ds.studentList.students} matched` : 'none'} · Marks: ${ds.marks.length} (problems: ${ds.markIssues.length}, reactions added: ${reacted}) · Label changes: ${labelChanges} · API calls: ${gh.calls + (vgh === gh ? 0 : vgh.calls)}${dry ? ' · DRY RUN' : ''}`;
   console.log(summary);

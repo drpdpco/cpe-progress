@@ -2,7 +2,7 @@
   "name": "cpe-progress",
   "version": "1.0.0",
   "private": true,
-  "description": "Weekly capstone progress reporting on GitHub — group & individual reports, verified Git commit IDs, faculty remarks and a live dashboard.",
+  "description": "Capstone progress reporting on GitHub, milestone by milestone — group & individual reports, verified Git commit IDs, faculty remarks and a live dashboard.",
   "license": "MIT",
   "engines": { "node": ">=20" },
   "scripts": {

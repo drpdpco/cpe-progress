@@ -11,7 +11,6 @@
   'use strict';
   const q = new URLSearchParams(location.search);
   const DEMO = q.has('demo');
-  const DAY = 864e5;
   const doc = document.getElementById('doc');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtDate = (iso) => {
@@ -29,43 +28,28 @@
   let cfg;
   const idx = {};
 
-  /** Week w's dates and default deadline (web/schedule.js — the weeks the admin set, the rest 7 days each). */
-  const schedWeek = (w) => (window.Schedule ? window.Schedule.weeks(cfg)[w - 1] : null) || null;
-  function weekRange(w) {
-    const x = schedWeek(w);
-    if (x && x.start) return { start: x.start, end: x.end };
-    const s = Date.parse(`${cfg.semesterStart}T00:00:00Z`);
-    let end = s + (7 * w - 1) * DAY;
-    if (w === cfg.totalWeeks && cfg.semesterEnd) end = Math.max(end, Date.parse(`${cfg.semesterEnd}T00:00:00Z`));
-    return { start: new Date(s + 7 * (w - 1) * DAY).toISOString().slice(0, 10), end: new Date(end).toISOString().slice(0, 10) };
-  }
-  /** Week w's deadline: the one the group's teacher or an admin set (D.deadlines), else the end of the week + grace days. */
-  const dueMs = (w, gid) => {
-    const set = gid && D.deadlines && D.deadlines[gid] && D.deadlines[gid][w];
-    const x = schedWeek(w);
-    if (set) return Date.parse(`${set.date}T23:59:59${cfg.timezone || 'Z'}`);
-    if (x && x.due) return Date.parse(`${x.due}T23:59:59${cfg.timezone || 'Z'}`);
-    return Date.parse(`${weekRange(w).end}T23:59:59${cfg.timezone || 'Z'}`) + (cfg.graceDays || 0) * DAY;
+  /** Milestone n's deadline: the one the group's teacher or an admin set (D.deadlines), else its last date. */
+  const dueMs = (n, gid) => {
+    const set = gid && D.deadlines && D.deadlines[gid] && D.deadlines[gid][n];
+    return Date.parse(`${set ? set.date : (msOf(n) || {}).end}T23:59:59${cfg.timezone || 'Z'}`);
   };
   const genAt = () => Date.parse(D.generatedAt);
-  const weeksShown = () => {
-    const last = D.semesterComplete ? cfg.totalWeeks : Math.max(1, Math.min(cfg.totalWeeks, D.currentWeek || 1));
-    return Array.from({ length: last }, (_, i) => i + 1);
-  };
+  /** The milestones in the progress tables: those that have started, all of them at the end of the semester. */
+  const msShown = () => { const l = D.semesterComplete ? milestones() : milestones().filter(msOpen); return l.length ? l : milestones().slice(0, 1); };
   const memberKey = (m) => String(m.github || m.roll || m.name || '').toLowerCase();
-  /** The SLA milestones (assessment factors) as computed by the sync — scripts/lib/core.js milestoneList. */
-  const milestones = () => D.milestones || (cfg.milestones || []).map((m, i) => (typeof m === 'string'
-    ? { n: i + 1, name: m, short: m, max: 0, start: null, end: null, from: null, to: null, week: null }
-    : { n: i + 1, name: m.name, short: m.short || m.name, max: Number(m.maxMarks) || 0, start: m.startDate || null, end: m.endDate || null, from: m.from || m.to || null, to: m.to || null, week: m.to || null }));
+  /** The SLA milestones (assessment factors) as computed by the sync — web/schedule.js. */
+  const milestones = () => D.milestones || [];
+  const msOf = (n) => milestones().find((ms) => ms.n === n);
   // Marks: one per milestone, each out of its own maximum; total out of their sum (scaled only if finalMarksOutOf differs).
   const markMilestones = () => milestones().filter((m) => m.max > 0);
   const maxTotal = () => markMilestones().reduce((a, m) => a + m.max, 0);
   const finalOutOf = () => Number(cfg.finalMarksOutOf) || maxTotal();
   const scaled = () => maxTotal() > 0 && finalOutOf() !== maxTotal();
   const msOpen = (ms) => !ms.start || genAt() >= Date.parse(`${ms.start}T00:00:00${cfg.timezone || 'Z'}`);
-  const msOver = (ms) => (ms.end ? genAt() > Date.parse(`${ms.end}T23:59:59${cfg.timezone || 'Z'}`) : !!ms.week && genAt() > dueMs(ms.week));
-  const weeksText = (ms) => (ms.from && ms.to ? (ms.from === ms.to ? String(ms.to) : `${ms.from}–${ms.to}`) : '—');
-  const msDates = (ms) => (ms.start && ms.end ? `${fmtDate(ms.start)} – ${fmtDate(ms.end)}` : `weeks ${weeksText(ms)}`);
+  const msOver = (ms) => !!ms.end && genAt() > Date.parse(`${ms.end}T23:59:59${cfg.timezone || 'Z'}`);
+  const msDates = (ms) => (ms.start && ms.end ? `${fmtDate(ms.start)} – ${fmtDate(ms.end)}` : 'no dates set');
+  /** First column of the progress tables. */
+  const msCell = (ms) => `<strong>M${ms.n}</strong> ${esc(ms.short)}<br><span class="muted">${esc(msDates(ms))}</span>`;
   const facultyName = (login) => {
     const f = (cfg.faculty || []).find((x) => typeof x === 'object' && String(x.github).toLowerCase() === String(login).toLowerCase());
     return f ? f.name : login;
@@ -74,18 +58,14 @@
 
   function index() {
     idx.groups = new Map(D.groups.map((g) => [g.id, g]));
-    idx.weekly = new Map();
-    idx.indiv = new Map();
+    idx.group = new Map(); // group → milestone number → its group report
+    idx.indiv = new Map(); // GitHub username → milestone number → the student's individual task
     for (const r of D.reports) {
       if (r.duplicate) continue;
-      if (r.type === 'weekly') {
-        if (!idx.weekly.has(r.groupId)) idx.weekly.set(r.groupId, new Map());
-        idx.weekly.get(r.groupId).set(r.week, r);
-      } else {
-        const k = r.author.toLowerCase();
-        if (!idx.indiv.has(k)) idx.indiv.set(k, new Map());
-        idx.indiv.get(k).set(r.week, r);
-      }
+      const map = r.type === 'group' ? idx.group : idx.indiv;
+      const k = r.type === 'group' ? r.groupId : r.author.toLowerCase();
+      if (!map.has(k)) map.set(k, new Map());
+      map.get(k).set(r.milestone, r);
     }
     idx.marks = new Map();
     for (const m of D.marks || []) {
@@ -100,14 +80,14 @@
     return { sum: Math.round(sum * 100) / 100, final: Math.round((scaled() ? (sum / maxTotal()) * finalOutOf() : sum) * 10) / 10, count: marksOf(key).size };
   }
 
-  function status(r, w, gid) {
+  function status(r, n, gid) {
     if (r) {
       const late = r.late ? '<br><span class="muted">(submitted late)</span>' : '';
       if (r.review && r.review.status === 'approved') return `Approved${late}`;
       if (r.review && r.review.status === 'revise') return `<span class="bad">Needs revision</span>${late}`;
       return `Submitted – awaiting review${late}`;
     }
-    return genAt() > dueMs(w, gid) ? '<span class="bad">Not submitted</span>' : 'Due';
+    return genAt() > dueMs(n, gid) ? '<span class="bad">Not submitted</span>' : 'Due';
   }
   const commits = (r) => (r && r.commits.length ? r.commits.map((c) => `<span class="mono">${esc(c.short || c.input.slice(0, 7))}</span> ${
     c.status === 'verified' ? '<span class="ok">✓</span>' : c.status === 'not-found' ? '<span class="bad">✗ not found</span>' : '<span class="muted">?</span>'}`).join('<br>') : '—');
@@ -131,11 +111,11 @@
   function header(title) {
     const kind = D.semesterComplete
       ? '<span class="stamp final">Final report</span>'
-      : `<span class="stamp">${D.currentWeek ? `Provisional — up to week ${D.currentWeek} of ${cfg.totalWeeks}` : 'Provisional — semester not started yet'}</span>`;
+      : `<span class="stamp">${D.currentMilestone ? `Provisional — up to milestone ${D.currentMilestone} of ${milestones().length}` : 'Provisional — semester not started yet'}</span>`;
     return `<div class="head"><h1>${esc(cfg.institute)}</h1>
       <div class="sub">Semester ${esc(cfg.semester)} - ${esc(cfg.courseName)} · Academic Year ${esc(cfg.academicYear)}</div>
       <h2>${esc(title)}</h2>
-      <div class="kind">${kind} &nbsp; Semester: ${fmtDate(cfg.semesterStart)} – ${fmtDate(cfg.semesterEnd || weekRange(cfg.totalWeeks).end)}</div></div>`;
+      <div class="kind">${kind} &nbsp; Semester: ${fmtDate(cfg.semesterStart)} – ${fmtDate(cfg.semesterEnd)}</div></div>`;
   }
   function footer(signNames = {}) {
     const labels = cfg.reportSignatures || ['Project Guide', 'Project Coordinator', 'Head of Department'];
@@ -160,20 +140,18 @@
 
   function individualTable(m, g) {
     const map = (m.github && idx.indiv.get(m.github.toLowerCase())) || new Map();
-    return `<table><thead><tr><th class="c" style="width:4%">Week</th><th style="width:8%">Date</th><th style="width:27%">Tasks completed</th><th style="width:10%">Module</th>
-      <th style="width:12%">Git Commit ID</th><th class="c" style="width:5%">Hours</th><th style="width:26%">Faculty remarks</th><th style="width:8%">Status</th></tr></thead><tbody>
-      ${weeksShown().map((w) => {
-        const r = map.get(w);
-        return `<tr><td class="c">${w}</td><td>${r ? fmtDate(r.date || r.createdAt) : '—'}</td><td>${r ? lines(r.activities) : '—'}</td><td>${r ? esc(r.contribution || '—') : '—'}</td>
-          <td>${commits(r)}</td><td class="c">${r && r.hours ? esc(r.hours) : '—'}</td><td>${remarks(r)}</td><td>${status(r, w, g && g.id)}</td></tr>`;
+    return `<table><thead><tr><th style="width:14%">Milestone</th><th style="width:8%">Date</th><th style="width:25%">Tasks completed</th><th style="width:9%">Module</th>
+      <th style="width:11%">Git Commit ID</th><th class="c" style="width:5%">Hours</th><th style="width:20%">Faculty remarks</th><th style="width:8%">Status</th></tr></thead><tbody>
+      ${msShown().map((ms) => {
+        const r = map.get(ms.n);
+        return `<tr><td>${msCell(ms)}</td><td>${r ? fmtDate(r.date || r.createdAt) : '—'}</td><td>${r ? lines(r.activities) : '—'}</td><td>${r ? esc(r.contribution || '—') : '—'}</td>
+          <td>${commits(r)}</td><td class="c">${r && r.hours ? esc(r.hours) : '—'}</td><td>${remarks(r)}</td><td>${status(r, ms.n, g && g.id)}</td></tr>`;
       }).join('')}</tbody></table>`;
   }
 
   function groupReport(g) {
-    const wk = idx.weekly.get(g.id) || new Map();
-    const done = new Map();
-    for (const r of wk.values()) if (r.milestone && (!done.has(r.milestone) || r.week < done.get(r.milestone))) done.set(r.milestone, r.week);
-    return `<section class="page">${header('Weekly Progress Report')}
+    const reps = idx.group.get(g.id) || new Map();
+    return `<section class="page">${header('Group Progress Report')}
       <table class="info"><tbody>
         <tr><th>Group</th><td>${esc(g.id)}</td><th>Project guide</th><td>${esc(guideOf(g))}</td></tr>
         <tr><th>Project title</th><td colspan="3">${esc(g.title)}</td></tr>
@@ -182,12 +160,11 @@
         <tr><th>Domain</th><td>${esc(g.domain || '—')}</td><th>Division</th><td>${esc(g.division || '—')}</td></tr>
       </tbody></table>
 
-      <table><thead><tr><th class="c" style="width:4%">Week</th><th style="width:8%">Date</th><th style="width:21%">Activity completed</th><th style="width:15%">Milestone achieved</th>
-        <th style="width:12%">Git Commit ID / Version No.</th><th style="width:30%">Faculty remarks</th><th style="width:10%">Status</th></tr></thead><tbody>
-        ${weeksShown().map((w) => {
-          const r = wk.get(w);
-          const ms = r && r.milestone && !r.milestone.startsWith('No ') ? `${esc(r.milestone)}<br><em>Achieved</em>` : (r ? '—' : '—');
-          return `<tr><td class="c">${w}</td><td>${r ? fmtDate(r.date || r.createdAt) : '—'}</td><td>${r ? lines(r.activities) : '—'}</td><td>${ms}</td><td>${commits(r)}</td><td>${remarks(r)}</td><td>${status(r, w, g && g.id)}</td></tr>`;
+      <table><thead><tr><th style="width:14%">Milestone</th><th style="width:8%">Date</th><th style="width:23%">Activity completed</th><th style="width:14%">Evidence</th>
+        <th style="width:12%">Git Commit ID / Version No.</th><th style="width:19%">Faculty remarks</th><th style="width:10%">Status</th></tr></thead><tbody>
+        ${msShown().map((ms) => {
+          const r = reps.get(ms.n);
+          return `<tr><td>${msCell(ms)}</td><td>${r ? fmtDate(r.date || r.createdAt) : '—'}</td><td>${r ? lines(r.activities) : '—'}</td><td class="links">${r && r.milestoneDetails ? lines(r.milestoneDetails) : '—'}</td><td>${commits(r)}</td><td>${remarks(r)}</td><td>${status(r, ms.n, g.id)}</td></tr>`;
         }).join('')}
       </tbody></table>
 
@@ -198,12 +175,11 @@
       ${g.members.map((m) => `<h4>${esc(m.name)}${m.roll ? ` (${esc(m.roll)})` : ''}${m.github ? ` <span class="muted">· GitHub: ${esc(m.github)}</span>` : ''} — SLA marks ${fmtNum(total(memberKey(m)).final)}/${finalOutOf()}</h4>${individualTable(m, g)}`).join('')}
 
       <h3>Milestones (SLA factors)</h3>
-      <table><thead><tr><th class="c" style="width:4%">#</th><th>Milestone</th><th class="c" style="width:8%">Max marks</th><th class="c" style="width:22%">Schedule · assessment</th><th style="width:22%">Status</th></tr></thead><tbody>
+      <table><thead><tr><th class="c" style="width:4%">#</th><th>Milestone</th><th class="c" style="width:8%">Max marks</th><th class="c" style="width:22%">Schedule · assessment</th><th style="width:22%">Group report</th></tr></thead><tbody>
         ${milestones().map((ms, i) => {
-          const st = done.has(ms.name) ? `Completed (week ${done.get(ms.name)})${ms.to && done.get(ms.name) > ms.to ? ' – late' : ''}`
-            : msOver(ms) ? '<span class="bad">Pending (overdue)</span>'
-            : (ms.start ? msOpen(ms) : ms.from && D.currentWeek >= ms.from && D.currentWeek <= ms.to) ? 'In progress' : 'Pending';
-          return `<tr><td class="c">${i + 1}</td><td>${esc(ms.name)}</td><td class="c">${ms.max ? esc(ms.max) : '—'}</td><td class="c">${esc(msDates(ms))}${ms.end ? `<br>Assessment: ${esc(fmtDate(ms.end))}` : ''}</td><td>${st}</td></tr>`;
+          const r = reps.get(ms.n);
+          const st = r || genAt() > dueMs(ms.n, g.id) ? status(r, ms.n, g.id) : msOpen(ms) ? 'In progress' : 'Not started';
+          return `<tr><td class="c">M${i + 1}</td><td>${esc(ms.name)}</td><td class="c">${ms.max ? esc(ms.max) : '—'}</td><td class="c">${esc(msDates(ms))}${ms.end ? `<br>Assessment: ${esc(fmtDate(ms.end))}` : ''}</td><td>${st}</td></tr>`;
         }).join('')}
       </tbody></table>
       ${seeRemarks(g.remarks).length ? `<h3>General remarks</h3><table><tbody>${seeRemarks(g.remarks).map((m) => `<tr><td style="width:12%">${fmtDate(m.at)}</td><td>${esc(m.text)}${m.score !== null && m.score !== undefined ? ` [${esc(m.score)}/${esc(m.outOf || 10)}]` : ''} – <em>${esc(facultyName(m.by))}</em></td></tr>`).join('')}</tbody></table>` : ''}
@@ -220,7 +196,7 @@
         <tr><th>GitHub</th><td>${esc(m.github || '—')}</td><th>Repository</th><td>${esc(g.repo ? g.repo.url : g.repoInput || '—')}</td></tr>
         <tr><th>SLA marks</th><td>${t.count} of ${markMilestones().length} milestones marked</td><th>Total</th><td><strong>${fmtNum(t.final)} / ${finalOutOf()}</strong></td></tr>
       </tbody></table>
-      <h3>Weekly individual progress</h3>
+      <h3>Individual tasks by milestone</h3>
       ${individualTable(m, g)}
       <h3>SLA marks (one mark per milestone)</h3>
       ${marksTable([{ m }])}
@@ -294,7 +270,7 @@
       }
       doc.innerHTML = html || '<p class="loading">No data.</p>';
       document.title = title;
-      document.getElementById('tb-info').textContent = `${title}${D.semesterComplete ? ' · Final' : D.currentWeek ? ` · Provisional (week ${D.currentWeek})` : ' · Provisional'}`;
+      document.getElementById('tb-info').textContent = `${title}${D.semesterComplete ? ' · Final' : D.currentMilestone ? ` · Provisional (up to M${D.currentMilestone})` : ' · Provisional'}`;
       document.getElementById('back').href = `./${DEMO ? '?demo' : ''}#/`;
       if (q.has('autoprint')) setTimeout(() => window.print(), 300);
     } catch (e) {

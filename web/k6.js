@@ -4,7 +4,7 @@
  *
  * The student list (students.csv, uploaded by the admin) decides who is on the sheet and supplies the
  * names, enrolment and exam seat numbers; without it the registered group members are used.
- * Rows are sorted by roll no. The K-6 is final once the last week has closed and every student has an
+ * Rows are sorted by roll no. The K-6 is final once the last milestone has closed and every student has an
  * enrolment and exam seat no. — then it is sorted by exam seat no.
  *
  *   K6.sheet(ds)                     → { rows, final, missing, listed, status }
@@ -101,7 +101,7 @@
     let status = null;
     if (!final) {
       const parts = [];
-      if (!ds.semesterComplete) parts.push(ds.currentWeek ? `up to week ${ds.currentWeek} of ${ds.config.totalWeeks}` : 'semester not started yet');
+      if (!ds.semesterComplete) parts.push(ds.currentMilestone ? `up to milestone ${ds.currentMilestone} of ${milestones(ds).length}` : 'semester not started yet');
       if (!rows.length) parts.push('no students yet');
       else if (missing) parts.push(`enrolment / seat no. missing for ${plural(missing, 'student')}`);
       status = `Provisional — ${parts.join(' · ')}`;
@@ -138,7 +138,7 @@
           ${r.activities.map((v) => `<td>${esc(cellText(v))}</td>`).join('')}<td><strong>${esc(fmtNum(r.marks))}</strong></td><td></td></tr>`).join('')
           || `<tr><td colspan="${ms.length + 6}" class="l">No students yet.</td></tr>`}</tbody></table>
       <div class="k6-sign">${k.signatures.map((s) => `<div>${esc(s)}</div>`).join('')}</div>
-      ${sh.status ? `<div class="gen">${esc(sh.status)}. Generated on ${esc(new Date(ds.generatedAt).toLocaleString('en-IN'))} from ${esc(ds.repo)}${demo ? ' · SAMPLE DATA' : ''}. The K-6 is final once week ${esc(cfg.totalWeeks)} has closed and every student has an enrolment and exam seat no.; it is then sorted by exam seat no.</div>` : ''}
+      ${sh.status ? `<div class="gen">${esc(sh.status)}. Generated on ${esc(new Date(ds.generatedAt).toLocaleString('en-IN'))} from ${esc(ds.repo)}${demo ? ' · SAMPLE DATA' : ''}. The K-6 is final once the last milestone has closed and every student has an enrolment and exam seat no.; it is then sorted by exam seat no.</div>` : ''}
     </section>`;
   }
 

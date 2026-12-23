@@ -63,3 +63,5 @@ table.k6t td.l { text-align: left; }
   .no-print { display: none !important; }
   .page { margin: 0; padding: 0; width: auto; min-height: 0; box-shadow: none; }
 }
+/* Evidence is often a long link: break it instead of stretching the column. */
+td.links { overflow-wrap: anywhere; }

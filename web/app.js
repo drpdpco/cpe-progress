@@ -271,13 +271,13 @@
     setTimeout(tick, 30e3);
   }
   S.pending = new Map();
-  S.pendingDeadlines = new Map(); // "G01|3" → date (or null for "back to default"), until the bot records it
+  S.pendingDeadlines = new Map(); // "G01|2" (group|milestone) → date (or null for "back to default"), until the bot records it
 
   // ----------------------------------------------------------- data model --
   const FLAG_TEXT = {
     'unknown-group': ['bad', 'Group not registered'],
     'not-member': ['bad', 'Submitter not a group member'],
-    'invalid-week': ['bad', 'Invalid week number'],
+    'invalid-milestone': ['bad', 'Invalid milestone number'],
     'invalid-date': ['warn', 'Unreadable report date'],
     'no-commits': ['bad', 'No commit IDs'],
     'commit-invalid': ['bad', 'Commit not found'],
@@ -289,26 +289,22 @@
     ontime: { label: 'Submitted on time', icon: '✓' },
     late: { label: 'Submitted late', icon: '!' },
     missing: { label: 'Not submitted', icon: '✕' },
-    open: { label: 'Due — window open', icon: '' },
+    open: { label: 'Open — not submitted yet', icon: '' },
     upcoming: { label: 'Upcoming', icon: '' },
   };
 
   function buildIndex(ds) {
     const groups = new Map(ds.groups.map((g) => [g.id, g]));
-    const weekly = new Map();
-    const indiv = new Map();
+    const groupRep = new Map(); // group → milestone number → its group report
+    const indiv = new Map(); // GitHub username → milestone number → the student's individual task
     const byIssue = new Map();
     for (const r of ds.reports) {
       byIssue.set(r.issue, r);
       if (r.duplicate) continue;
-      if (r.type === 'weekly') {
-        if (!weekly.has(r.groupId)) weekly.set(r.groupId, new Map());
-        weekly.get(r.groupId).set(r.week, r);
-      } else {
-        const k = r.author.toLowerCase();
-        if (!indiv.has(k)) indiv.set(k, new Map());
-        indiv.get(k).set(r.week, r);
-      }
+      const map = r.type === 'group' ? groupRep : indiv;
+      const k = r.type === 'group' ? r.groupId : r.author.toLowerCase();
+      if (!map.has(k)) map.set(k, new Map());
+      map.get(k).set(r.milestone, r);
     }
     const students = [];
     const seen = new Set();
@@ -340,7 +336,7 @@
       else if (f && f.github) faculty.push({ key: f.github.toLowerCase(), github: f.github, name: f.name || f.github, groups: f.groups || [], placeholder: !/^[A-Za-z0-9-]+$/.test(f.github) });
     }
     const facultyByKey = new Map(faculty.map((f) => [f.key, f]));
-    return { groups, weekly, indiv, byIssue, students, studentByKey, marks, faculty, facultyByKey, coordinators };
+    return { groups, groupRep, indiv, byIssue, students, studentByKey, marks, faculty, facultyByKey, coordinators };
   }
 
   // ------------------------------------------------------------- marks ---
@@ -362,18 +358,15 @@
   const tzs = () => cfg().timezone || 'Z';
   /** Marking for a milestone opens on its start date; its window ends on its end date (later marks are still accepted). */
   const msOpen = (ms) => !ms.start || Date.now() >= Date.parse(`${ms.start}T00:00:00${tzs()}`);
-  const msOver = (ms) => (ms.end ? Date.now() > Date.parse(`${ms.end}T23:59:59${tzs()}`) : !!ms.week && Date.now() > dueMs(ms.week));
+  const msOver = (ms) => !!ms.end && Date.now() > Date.parse(`${ms.end}T23:59:59${tzs()}`);
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const fmtDay = (iso) => { const [, mo, d] = String(iso).split('-').map(Number); return `${d} ${MONTHS[mo - 1]}`; };
-  const msDates = (ms) => (ms.start && ms.end ? `${fmtDay(ms.start)} – ${fmtDay(ms.end)}` : weeksLabel(ms));
-  /** Option text in the weekly report's "Milestone achieved" list — must match .github/ISSUE_TEMPLATE/2-weekly-report.yml. */
-  const milestoneOption = (ms) => (ms.start && ms.end ? `${ms.name} (${msDates(ms)})` : `${ms.name}${ms.from ? ` (weeks ${ms.from}–${ms.to})` : ''}`);
+  const msDates = (ms) => (ms.start && ms.end ? `${fmtDay(ms.start)} – ${fmtDay(ms.end)}` : 'no dates set');
   const msLabel = (ms) => `M${ms.n} · ${ms.short || ms.name}`;
   /** Teachers assess a milestone on its last day (its end date). */
   const msAssess = (ms) => ms.end || null;
   /** "today" / "tomorrow" / "in 5 days" for an ISO date, counted in the semester's timezone. */
-  const whenText = (iso) => { const t = window.Schedule ? window.Schedule.today(cfg().timezone) : new Date().toISOString().slice(0, 10); const d = Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${t}T00:00:00Z`)) / DAY); return d < 0 ? `${plural(-d, 'day')} ago` : d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`; };
-  const msWeeks = (ms) => (ms.from && ms.to ? (ms.from === ms.to ? `week ${ms.to}` : `weeks ${ms.from}–${ms.to}`) : '');
+  const whenText = (iso) => { const d = Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${window.Schedule.today(cfg().timezone)}T00:00:00Z`)) / DAY); return d < 0 ? `${plural(-d, 'day')} ago` : d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`; };
   /** Milestone to offer first when entering marks: the earliest open one with a student still unmarked, else the latest open one. */
   function suggestMilestone(g) {
     const open = markMilestones().filter(msOpen);
@@ -447,59 +440,41 @@
   }
 
   const cfg = () => S.ds.config;
-  const weeks = () => Array.from({ length: cfg().totalWeeks }, (_, i) => i + 1);
-  /** The week-by-week schedule (web/schedule.js): weeks the admin set in config.weekSchedule, the rest 7 days each. */
-  let schedMemo = null;
-  function sched() {
-    const c = cfg();
-    if (!schedMemo || schedMemo.c !== c || schedMemo.v !== S.schedVer) schedMemo = { c, v: S.schedVer, list: window.Schedule ? window.Schedule.weeks(c) : null };
-    return schedMemo.list;
-  }
-  const schedWeek = (w) => (sched() && sched()[w - 1]) || null;
-  /** Did the admin set week w's dates? Such a week is due on its last day, or on the deadline set with it. */
-  const weekIsSet = (w) => !!(schedWeek(w) && schedWeek(w).set);
-  /** Week w's first and last day. */
-  function weekRange(w) {
-    const x = schedWeek(w);
-    if (x && x.start) return { start: x.start, end: x.end };
-    const s = Date.parse(`${cfg().semesterStart}T00:00:00Z`);
-    let end = s + (7 * w - 1) * DAY;
-    if (w === cfg().totalWeeks && cfg().semesterEnd) end = Math.max(end, Date.parse(`${cfg().semesterEnd}T00:00:00Z`));
-    return { start: new Date(s + 7 * (w - 1) * DAY).toISOString().slice(0, 10), end: new Date(end).toISOString().slice(0, 10) };
-  }
-  /** Default deadline of week w: the deadline (usually the last day) of a week the admin set, else the end of the week plus the grace days. */
-  const defaultDue = (w) => (schedWeek(w) && schedWeek(w).due) || new Date(Date.parse(`${weekRange(w).end}T00:00:00Z`) + (cfg().graceDays || 0) * DAY).toISOString().slice(0, 10);
-  const grace = () => Number(cfg().graceDays) || 0;
-  /** The default deadline rule in words. */
-  const graceRule = () => (grace() > 0 ? `the end of the week + ${plural(grace(), 'grace day')}` : 'the last day of the week');
-  /** Is week w due on its last day by default? (Not with grace days, or a deadline of its own in the week schedule.) */
-  const dueOnLastDay = (w) => defaultDue(w) === weekRange(w).end;
-  /** Deadline a teacher or admin set for a group's week ({ date, by, at } or null). */
-  function customDue(w, gid) {
+  /**
+   * The SLA milestones (web/schedule.js): for each one a group submits one group report and every student one
+   * individual task, due — and assessed — on its last date.
+   */
+  const milestones = () => S.ds.milestones || [];
+  const msOf = (n) => milestones().find((ms) => ms.n === n) || null;
+  /** "M2 · Literature survey" for a milestone number (or a report's, which may be missing or wrong). */
+  const msTitle = (n) => { const ms = msOf(n); return ms ? msLabel(ms) : `M${n ?? '?'}`; };
+  /** Number of the current milestone (0 before the semester starts), and the ones running today — M1 and M2 share some days. */
+  const curMs = () => window.Schedule.current(cfg());
+  const runningMs = () => milestones().filter((ms) => ms.start && msOpen(ms) && !msOver(ms));
+  /** Milestones that have started, for the pickers: at least the first one. */
+  const startedMs = () => { const l = milestones().filter(msOpen); return l.length ? l : milestones().slice(0, 1); };
+  /** Deadline a teacher or admin set for a group's milestone ({ date, by, at } or null). */
+  function customDue(n, gid) {
     if (!gid) return null;
-    const k = `${gid}|${w}`;
+    const k = `${gid}|${n}`;
     if (S.pendingDeadlines && S.pendingDeadlines.has(k)) { const d = S.pendingDeadlines.get(k); return d ? { date: d, pending: true } : null; }
-    return (S.ds.deadlines && S.ds.deadlines[gid] && S.ds.deadlines[gid][w]) || null;
+    return (S.ds.deadlines && S.ds.deadlines[gid] && S.ds.deadlines[gid][n]) || null;
   }
-  /** Last day to submit week w's group report and individual tasks — for a group if given (its teacher may have changed it). */
-  const dueDate = (w, gid) => (customDue(w, gid) || {}).date || defaultDue(w);
-  /** The SLA milestones (assessment factors) as computed by the sync — scripts/lib/core.js milestoneList. */
-  const milestones = () => S.ds.milestones || (cfg().milestones || []).map((m, i) => (typeof m === 'string'
-    ? { n: i + 1, name: m, short: m, max: 0, start: null, end: null, from: null, to: null, week: null, description: [] }
-    : { n: i + 1, name: m.name, short: m.short || m.name, max: Number(m.maxMarks) || 0, start: m.startDate || null, end: m.endDate || null, from: m.from || m.to || null, to: m.to || null, week: m.to || null,
-      description: (Array.isArray(m.description) ? m.description : String(m.description || '').split('\n')).map((x) => String(x).replace(/^\s*(?:[-*•]|\d{1,2}[.)])\s+/, '').trim()).filter(Boolean) }));
-  const weeksLabel = (ms) => (ms.from && ms.to ? (ms.from === ms.to ? `W${ms.to}` : `W${ms.from}–${ms.to}`) : '');
-  const milestoneNames = () => milestones().map((m) => m.name);
-  const dueMs = (w, gid) => Date.parse(`${dueDate(w, gid)}T23:59:59${cfg().timezone || 'Z'}`);
-  const pastDueWeeks = (gid) => weeks().filter((w) => Date.now() > dueMs(w, gid));
-  function weekStatus(report, w, gid) {
+  /** Last day to submit milestone n's group report and individual tasks — for a group if given (its teacher may have changed it). */
+  const dueDate = (n, gid) => (customDue(n, gid) || {}).date || (msOf(n) || {}).end || null;
+  const dueMs = (n, gid) => Date.parse(`${dueDate(n, gid)}T23:59:59${tzs()}`);
+  /** The last milestone's last date: the reports become final after it. */
+  const lastDate = () => milestones().map((ms) => ms.end).filter(Boolean).sort().pop() || cfg().semesterEnd || null;
+  /** Numbers of the milestones whose deadline has passed. */
+  const pastDue = (gid) => milestones().map((ms) => ms.n).filter((n) => Date.now() > dueMs(n, gid));
+  function subStatus(report, n, gid) {
     if (report) return report.late ? 'late' : 'ontime';
-    if (Date.now() > dueMs(w, gid)) return 'missing';
-    if (w <= S.ds.currentWeek) return 'open';
-    return 'upcoming';
+    if (Date.now() > dueMs(n, gid)) return 'missing';
+    return msOpen(msOf(n)) ? 'open' : 'upcoming';
   }
-  const groupWeekly = (gid) => S.idx.weekly.get(gid) || new Map();
-  const studentWeekly = (login) => (login ? S.idx.indiv.get(login.toLowerCase()) : null) || new Map();
+  /** Milestone number → report: a group's group reports, a student's individual tasks. */
+  const groupReports = (gid) => S.idx.groupRep.get(gid) || new Map();
+  const studentTasks = (login) => (login ? S.idx.indiv.get(login.toLowerCase()) : null) || new Map();
   const canonical = (list) => list.filter((r) => !r.duplicate);
   const reportHref = (r) => `#/report/${r.issue}`;
   const groupHref = (gid) => `#/group/${encodeURIComponent(gid)}`;
@@ -519,18 +494,19 @@
       <span><i class="sw s-ontime">✓</i>On time</span>
       <span><i class="sw s-late">!</i>Late</span>
       <span><i class="sw s-missing">✕</i>Missing</span>
-      <span><i class="sw s-open"></i>Due now</span>
+      <span><i class="sw s-open"></i>Open</span>
       <span><i class="sw s-upcoming"></i>Upcoming</span>
       ${includeReviewed ? '<span><i class="sw ring"></i>Faculty remark added</span>' : ''}
     </div>`;
   }
 
-  function weekStrip(map, label, gid) {
-    return `<div class="strip">${weeks().map((w) => {
-      const r = map.get(w);
-      const st = weekStatus(r, w, gid);
-      const tip = `${label} · Week ${w}\n${STATUS[st].label}${r ? `\nSubmitted ${fmtDate(r.createdAt)}` : `\nDue ${fmtDate(dueDate(w, gid))}`}${r && seeRemarks(r.remarks).length ? '\nFaculty remark added' : ''}`;
-      return `<div class="wk">${cell(st, tip, r ? reportHref(r) : null, r && seeRemarks(r.remarks).length)}<span>W${w}</span></div>`;
+  /** One box per milestone: submitted on time / late, missing, open or upcoming. */
+  function msStrip(map, label, gid) {
+    return `<div class="strip">${milestones().map((ms) => {
+      const r = map.get(ms.n);
+      const st = subStatus(r, ms.n, gid);
+      const tip = `${label} · ${msLabel(ms)}\n${STATUS[st].label}${r ? `\nSubmitted ${fmtDate(r.createdAt)}` : `\nDue ${fmtDate(dueDate(ms.n, gid))}`}${r && seeRemarks(r.remarks).length ? '\nFaculty remark added' : ''}`;
+      return `<div class="ms">${cell(st, tip, r ? reportHref(r) : null, r && seeRemarks(r.remarks).length)}<span>M${ms.n}</span></div>`;
     }).join('')}</div>`;
   }
 
@@ -586,15 +562,15 @@
 
   function reportCard(r, { showGroup = true } = {}) {
     const g = S.idx.groups.get(r.groupId);
-    const isW = r.type === 'weekly';
-    const head = isW ? `Week ${esc(r.week ?? '?')} · Group report` : `Week ${esc(r.week ?? '?')} · ${esc(r.studentName || r.author)}${r.roll ? ` <span class="muted">(${esc(r.roll)})</span>` : ''}`;
+    const isW = r.type === 'group';
+    const head = isW ? `${esc(msTitle(r.milestone))} · Group report` : `${esc(msTitle(r.milestone))} · ${esc(r.studentName || r.author)}${r.roll ? ` <span class="muted">(${esc(r.roll)})</span>` : ''}`;
     const issueUrl = safeUrl(r.url);
     return `<article class="report${r.duplicate ? ' dup' : ''}" id="r${r.issue}">
       <div class="report-head">
         <div class="who">${avatar(r.author)}
           <div style="min-width:0">
             <div class="title">${showGroup ? `<a class="gid" href="${groupHref(r.groupId)}">${esc(r.groupId || '?')}</a> ` : ''}<a href="${reportHref(r)}" style="color:inherit">${head}</a></div>
-            <div class="sub">${isW ? 'Weekly group report' : 'Individual report'} by <strong>${esc(r.author)}</strong> · submitted ${fmtDateTime(r.createdAt)}${r.date ? ` · report date ${fmtDate(r.date)}` : ''}${showGroup && g ? ` · ${esc(g.title)}` : ''}</div>
+            <div class="sub">${isW ? 'Group report' : 'Individual task'} by <strong>${esc(r.author)}</strong> · submitted ${fmtDateTime(r.createdAt)}${r.date ? ` · report date ${fmtDate(r.date)}` : ''}${showGroup && g ? ` · ${esc(g.title)}` : ''}</div>
           </div>
         </div>
         <div class="chips">
@@ -606,20 +582,20 @@
       </div>
       <div class="report-body">
         <div>
-          ${isW && r.milestone ? `<section><h4>Milestone achieved</h4><span class="milestone">${r.milestone.startsWith('No ') ? '' : '★ '}${esc(r.milestone)}</span>${r.milestoneDetails ? `<div class="prose small" style="margin-top:6px">${mdLite(r.milestoneDetails)}</div>` : ''}</section>` : ''}
+          ${isW && r.milestoneDetails ? `<section><h4>Milestone details · evidence</h4><div class="prose">${mdLite(r.milestoneDetails)}</div></section>` : ''}
           ${!isW && (r.contribution || r.hours) ? `<section class="chips">${r.contribution ? `<span class="chip blue">Module: ${esc(r.contribution)}</span>` : ''}${r.hours ? `<span class="chip">⏱ ${esc(r.hours)} h</span>` : ''}</section>` : ''}
           <section><h4>${isW ? 'Activities completed' : 'Tasks completed'}</h4><div class="prose">${mdLite(r.activities)}</div></section>
         </div>
         <div>
           <section><h4>Git commit IDs</h4>${commitList(r)}
-            ${r.activityCount !== null && r.activityCount !== undefined ? `<p class="small muted" style="margin:8px 0 0">${r.activityCount >= 100 ? '100+' : esc(r.activityCount)} ${isW ? 'commits in the group repository' : 'commits by this student'} during the 7 days up to the report date.</p>` : ''}
+            ${r.activityCount !== null && r.activityCount !== undefined ? `<p class="small muted" style="margin:8px 0 0">${r.activityCount >= 100 ? '100+' : esc(r.activityCount)} ${isW ? 'commits in the group repository' : 'commits by this student'} for this milestone, up to the report date.</p>` : ''}
           </section>
           <section><h4>Teacher review</h4>${r.review ? `<p class="small" style="margin:0 0 6px">${reviewChip(r)} by <strong>${esc(facultyName(r.review.by))}</strong> on ${fmtDate(r.review.at)}</p>` : '<p class="muted small" style="margin:0 0 6px">Not reviewed yet.</p>'}
             ${remarksHtml(seeRemarks(r.remarks), '')}</section>
         </div>
       </div>
       <div class="report-foot">
-        <span>Issue #${esc(r.issue)}${r.takenBy ? ` · not counted: the group report for this week was already submitted by ${esc(r.takenBy)} in <a href="#/report/${esc(r.takenIssue)}">#${esc(r.takenIssue)}</a>` : r.duplicate ? ` · superseded by <a href="#/report/${esc(r.supersededBy)}">#${esc(r.supersededBy)}</a>` : ''}${r.dueDate ? ` · due ${fmtDate(r.dueDate)}` : ''}${r.verifiedAt ? ` · checked ${rel(r.verifiedAt)}` : ''}</span>
+        <span>Issue #${esc(r.issue)}${r.takenBy ? ` · not counted: the group report for this milestone was already submitted by ${esc(r.takenBy)} in <a href="#/report/${esc(r.takenIssue)}">#${esc(r.takenIssue)}</a>` : r.duplicate ? ` · superseded by <a href="#/report/${esc(r.supersededBy)}">#${esc(r.supersededBy)}</a>` : ''}${r.dueDate ? ` · due ${fmtDate(r.dueDate)}` : ''}${r.verifiedAt ? ` · checked ${rel(r.verifiedAt)}` : ''}</span>
         <span class="actions">
           ${reviewButton(r)}${removeButton(r)}${issueUrl ? `<a class="btn sm" href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a>` : '<span class="muted">Sample report (not on GitHub)</span>'}
         </span>
@@ -634,38 +610,41 @@
     for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, String(v));
     return u.toString();
   }
+  /** Pre-filled GitHub forms for one milestone. "ms" is the forms' "Milestone number" field: the bot reads its first number. */
+  const msField = (ms) => `M${ms.n} · ${ms.name}`;
+  const groupReportUrl = (gid, ms, fields) => newIssueUrl('2-weekly-report.yml', { group: gid, ms: msField(ms), ...fields }, `[Group report] ${gid || 'G__'} · M${ms.n}`);
+  const individualTaskUrl = (gid, ms, m, fields) => newIssueUrl('3-individual-report.yml', { group: gid, ms: msField(ms), name: m && m.name, roll: m && m.roll, ...fields }, `[Individual] ${gid || 'G__'} · M${ms.n} · ${m ? m.name : 'Your name'}`);
 
   // ------------------------------------------------------------ chart ----
-  function weeklyChart() {
-    const T = cfg().totalWeeks;
+  function reportsChart() {
+    const cur = curMs();
     const n = S.ds.groups.length;
-    const data = weeks().map((w) => {
+    const data = milestones().map((ms) => {
       let ontime = 0; let late = 0; let missing = 0;
-      for (const g of S.ds.groups) { const r = groupWeekly(g.id).get(w); if (r) { if (r.late) late++; else ontime++; } else if (Date.now() > dueMs(w, g.id)) missing++; }
-      const past = Date.now() > dueMs(w);
-      return { w, ontime, late, missing, past: past || missing > 0 };
+      for (const g of S.ds.groups) { const r = groupReports(g.id).get(ms.n); if (r) { if (r.late) late++; else ontime++; } else if (Date.now() > dueMs(ms.n, g.id)) missing++; }
+      return { ms, ontime, late, missing, past: missing > 0 || Date.now() > dueMs(ms.n) };
     });
     const W = 760; const H = 230; const L = 34; const R = 8; const Tp = 12; const B = 28;
     const max = Math.max(n, 1, ...data.map((d) => d.ontime + d.late));
-    const band = (W - L - R) / T;
-    const bw = Math.min(30, band * 0.62);
+    const band = (W - L - R) / Math.max(1, data.length);
+    const bw = Math.min(56, band * 0.62);
     const y = (v) => Tp + (H - Tp - B) * (1 - v / max);
     const ticks = [...new Set([0, Math.round(max / 2), max])];
     const roundTop = (x, y0, w, h, r = 4) => (h <= 0 ? '' : `M${x},${y0 + h}V${y0 + Math.min(r, h)}Q${x},${y0} ${x + r},${y0}H${x + w - r}Q${x + w},${y0} ${x + w},${y0 + Math.min(r, h)}V${y0 + h}Z`);
-    let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Weekly group reports submitted on time and late, per week">`;
+    let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Group reports submitted on time and late, per milestone">`;
     for (const t of ticks) s += `<line class="grid-line" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${t}</text>`;
     s += `<line class="base" x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}"/>`;
     for (const d of data) {
-      const cx = L + band * (d.w - 0.5);
+      const cx = L + band * (d.ms.n - 0.5);
       const x = cx - bw / 2;
       const hOn = y(0) - y(d.ontime);
       const hLate = y(0) - y(d.late);
       const gap = d.ontime && d.late ? 2 : 0;
       if (d.ontime) s += d.late ? `<rect class="b-ontime" x="${x}" y="${y(d.ontime)}" width="${bw}" height="${hOn}"/>` : `<path class="b-ontime" d="${roundTop(x, y(d.ontime), bw, hOn)}"/>`;
       if (d.late) s += `<path class="b-late" d="${roundTop(x, y(d.ontime) - hLate - gap, bw, hLate)}"/>`;
-      const cur = d.w === S.ds.currentWeek;
-      s += `<text x="${cx}" y="${H - 9}" text-anchor="middle" class="${cur ? 'cur' : ''}">W${d.w}</text>`;
-      const tip = `Week ${d.w}${cur ? ' (current)' : ''}\nOn time: ${d.ontime}\nLate: ${d.late}${d.past ? `\nMissing: ${d.missing}` : `\nDue ${fmtDate(dueDate(d.w))}`}`;
+      const now = d.ms.n === cur;
+      s += `<text x="${cx}" y="${H - 9}" text-anchor="middle" class="${now ? 'cur' : ''}">M${d.ms.n}</text>`;
+      const tip = `${msLabel(d.ms)}${now ? ' (current)' : ''}\n${msDates(d.ms)}\nOn time: ${d.ontime}\nLate: ${d.late}${d.past ? `\nMissing: ${d.missing}` : `\nDue ${fmtDate(d.ms.end)}`}`;
       s += `<rect class="hit" x="${cx - band / 2}" y="${Tp}" width="${band}" height="${H - Tp - B + 4}" data-tip="${esc(tip)}"/>`;
     }
     return s + '</svg>';
@@ -675,36 +654,39 @@
   function viewOverview() {
     const ds = S.ds;
     const c = cfg();
-    const cw = ds.currentWeek;
+    const cur = curMs();
     const canon = canonical(ds.reports);
-    const weekly = canon.filter((r) => r.type === 'weekly');
+    const groupReps = canon.filter((r) => r.type === 'group');
     const indiv = canon.filter((r) => r.type === 'individual');
     const withCommits = canon.filter((r) => r.commits.length);
     const verified = withCommits.filter((r) => r.verification === 'verified').length;
     const reviewed = canon.filter((r) => r.review).length;
     const students = S.idx.students.filter((s) => !s.unlisted).length;
-    const expected = ds.groups.reduce((a, g) => a + pastDueWeeks(g.id).length, 0);
-    const dueWeeklyDone = ds.groups.reduce((a, g) => a + pastDueWeeks(g.id).filter((w) => groupWeekly(g.id).get(w)).length, 0);
+    const expected = ds.groups.reduce((a, g) => a + pastDue(g.id).length, 0);
+    const dueDone = ds.groups.reduce((a, g) => a + pastDue(g.id).filter((n) => groupReports(g.id).get(n)).length, 0);
     const mp = marksProgress(ds.groups);
-    const weekInfo = cw === 0
-      ? `<div class="eyebrow">Semester</div><div class="big">Starts ${fmtDate(c.semesterStart)}</div><div class="muted small">${c.totalWeeks} weeks · ${fmtDate(c.semesterStart)} – ${fmtDate(c.semesterEnd || weekRange(c.totalWeeks).end)}</div>`
-      : ds.semesterComplete ? `<div class="eyebrow">Semester</div><div class="big">Completed</div><div class="muted small">All ${c.totalWeeks} weeks done · <a href="#/reports">final PDF reports</a></div>`
-      : `<div class="eyebrow">Current week</div><div class="big">Week ${cw} <span class="muted" style="font-size:1rem;font-weight:500">of ${c.totalWeeks}</span></div>
-         <div class="progress"><span style="width:${pct(cw, c.totalWeeks)}%"></span></div>
-         <div class="muted small" style="margin-top:6px">Week ${cw} report due ${fmtDate(dueDate(cw))} (${dueOnLastDay(cw) ? 'last day of the week' : weekIsSet(cw) ? `week ${cw} ends ${fmtDate(weekRange(cw).end)}` : `incl. ${plural(grace(), 'grace day')}`})${ds.groups.some((g) => customDue(cw, g.id)) ? ' · some groups have a deadline set by their teacher' : ''}</div>`;
+    const count = milestones().length;
+    const ms = msOf(cur);
+    const also = runningMs().filter((x) => x.n !== cur);
+    const nowInfo = !ms
+      ? `<div class="eyebrow">Semester</div><div class="big">Starts ${fmtDate(c.semesterStart)}</div><div class="muted small">${plural(count, 'milestone')} · ${fmtDate(c.semesterStart)} – ${fmtDate(c.semesterEnd)}</div>`
+      : ds.semesterComplete ? `<div class="eyebrow">Semester</div><div class="big">Completed</div><div class="muted small">All ${plural(count, 'milestone')} done · <a href="#/reports">final PDF reports</a></div>`
+      : `<div class="eyebrow">Current milestone</div><div class="big">M${cur} <span class="muted" style="font-size:1rem;font-weight:500">of ${count}</span></div>
+         <div class="progress"><span style="width:${pct(cur, count)}%"></span></div>
+         <div class="muted small" style="margin-top:6px"><strong>${esc(ms.short)}</strong> · ${esc(msDates(ms))}<br>Submissions due, and assessed, on ${fmtDate(ms.end)}${ds.groups.some((g) => (customDue(cur, g.id) || { date: ms.end }).date !== ms.end) ? ' · some groups have a deadline set by their teacher' : ''}${also.map((x) => `<br>${esc(msLabel(x))} is also open (${esc(msDates(x))})`).join('')}</div>`;
 
     let html = `<section class="hero">
       <div><div class="eyebrow">${esc(c.institute)}</div>
         <h1>${esc(c.courseName)} — Semester ${esc(c.semester)} · ${esc(c.academicYear)}</h1>
-        <p>Weekly progress reports submitted on GitHub by every project group and student, with verified Git commit IDs and faculty remarks.</p>
+        <p>Progress reports for each milestone, submitted on GitHub by every project group and student, with verified Git commit IDs and faculty remarks.</p>
         <div class="actions" style="margin-top:14px"><a class="btn primary" href="#/submit">Submit a report</a><a class="btn" href="#/review">Faculty review queue</a></div>
       </div>
-      <div class="weekbox">${weekInfo}</div>
+      <div class="nowbox">${nowInfo}</div>
     </section>`;
 
     if (!ds.groups.length) {
       html += `<div class="card empty"><h3>No groups registered yet</h3>
-        <p>Each capstone group registers once; after that they submit weekly reports and the dashboard fills in automatically.</p>
+        <p>Each capstone group registers once; after that they submit a report for each milestone and the dashboard fills in automatically.</p>
         <div class="actions" style="justify-content:center">
           <a class="btn primary" href="${esc(newIssueUrl('1-group-registration.yml'))}" target="_blank" rel="noopener">Register a group ↗</a>
           <a class="btn" href="?demo#/">Explore the demo with sample data</a><a class="btn" href="#/help">Read the guide</a></div></div>`;
@@ -713,8 +695,8 @@
 
     html += `<section class="kpis">
       <div class="kpi"><div class="label">Groups</div><div class="value">${ds.groups.length}</div><div class="sub">${plural(students, 'student')}</div></div>
-      <div class="kpi"><div class="label">Weekly reports</div><div class="value">${weekly.length}</div><div class="sub">${expected ? `${pct(dueWeeklyDone, expected)}% of due reports in` : 'none due yet'}</div></div>
-      <div class="kpi"><div class="label">Individual reports</div><div class="value">${indiv.length}</div><div class="sub">from ${plural(new Set(indiv.map((r) => r.author)).size, 'student')}</div></div>
+      <div class="kpi"><div class="label">Group reports</div><div class="value">${groupReps.length}</div><div class="sub">${expected ? `${pct(dueDone, expected)}% of due reports in` : 'none due yet'}</div></div>
+      <div class="kpi"><div class="label">Individual tasks</div><div class="value">${indiv.length}</div><div class="sub">from ${plural(new Set(indiv.map((r) => r.author)).size, 'student')}</div></div>
       <div class="kpi"><div class="label">Marks entered</div><div class="value">${mp.need ? pct(mp.have, mp.need) + '%' : '—'}</div><div class="sub"><a href="#/marks">${mp.need ? `${mp.have} of ${mp.need} student marks so far` : `marking opens ${fmtDate((markMilestones()[0] || {}).start)}`}</a></div></div>
       <div class="kpi"><div class="label">Commits verified</div><div class="value">${pct(verified, withCommits.length)}%</div><div class="sub">${verified} of ${plural(withCommits.length, 'report')}</div></div>
       <div class="kpi"><div class="label">Teacher reviewed</div><div class="value">${pct(reviewed, canon.length)}%</div><div class="sub"><a href="#/review">${canon.length - reviewed} awaiting review</a></div></div>
@@ -722,29 +704,28 @@
 
     if (role() === 'admin') html += adminPanel() + (ds.groups.length ? deadlinesCard(ds.groups, { admin: true }) : '');
     html += facultyTable();
-    html += `<section class="card"><div class="card-head"><h2>Weekly group reports</h2>
+    html += `<section class="card"><div class="card-head"><h2>Group reports by milestone</h2>
       <div class="legend"><span><i class="sw s-ontime"></i>On time</span><span><i class="sw s-late"></i>Late</span></div></div>
-      ${weeklyChart()}<p class="small muted" style="margin:8px 0 0">Out of ${plural(ds.groups.length, 'registered group')}. Hover a week for details.</p></section>`;
+      ${reportsChart()}<p class="small muted" style="margin:8px 0 0">Out of ${plural(ds.groups.length, 'registered group')}. Hover a milestone for details.</p></section>`;
 
-    html += `<section class="card"><div class="card-head"><h2>Submission matrix</h2>${legend()}</div>
+    html += `<section class="card"><div class="card-head"><h2>Submission matrix · group reports</h2>${legend()}</div>
       <div class="matrix-wrap"><table class="matrix"><thead><tr><th class="rowhead">Group</th>
-      ${weeks().map((w) => `<th class="${w === cw ? 'cur' : ''}">W${w}</th>`).join('')}<th>Done</th></tr></thead><tbody>
+      ${milestones().map((x) => `<th class="${x.n === cur ? 'cur' : ''}" data-tip="${esc(`${msLabel(x)}\n${msDates(x)}`)}">M${x.n}<div class="d">${esc(msDates(x))}</div></th>`).join('')}<th>Done</th></tr></thead><tbody>
       ${groupsByFaculty().map((g, i, arr) => {
-        const m = groupWeekly(g.id);
-        const gpd = pastDueWeeks(g.id);
-        const due = gpd.length;
-        const done = gpd.filter((w) => m.get(w)).length;
+        const m = groupReports(g.id);
+        const gpd = pastDue(g.id);
+        const done = gpd.filter((n) => m.get(n)).length;
         const fname = groupFacultyName(g);
         const sub = i === 0 || groupFacultyName(arr[i - 1]) !== fname
-          ? `<tr><td class="rowhead" style="background:var(--surface-2);font-size:.78rem;color:var(--muted);font-weight:700">${esc(fname)}</td><td colspan="${cfg().totalWeeks + 1}" style="background:var(--surface-2)"></td></tr>` : '';
+          ? `<tr><td class="rowhead" style="background:var(--surface-2);font-size:.78rem;color:var(--muted);font-weight:700">${esc(fname)}</td><td colspan="${count + 1}" style="background:var(--surface-2)"></td></tr>` : '';
         return `${sub}<tr><td class="rowhead"><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span><span class="t" title="${esc(g.title)}">${esc(g.title)}</span></a></td>
-          ${weeks().map((w) => {
-            const r = m.get(w);
-            const st = weekStatus(r, w, g.id);
-            const tip = `${g.id} · Week ${w}\n${STATUS[st].label}${r ? `\n${r.milestone && !r.milestone.startsWith('No ') ? r.milestone + '\n' : ''}${seeRemarks(r.remarks).length ? 'Faculty remark added' : 'Awaiting remark'}` : ''}`;
+          ${milestones().map((x) => {
+            const r = m.get(x.n);
+            const st = subStatus(r, x.n, g.id);
+            const tip = `${g.id} · ${msLabel(x)}\n${STATUS[st].label}${r ? `\n${reviewLabel(r)}${seeRemarks(r.remarks).length ? '\nFaculty remark added' : ''}` : `\nDue ${fmtDate(dueDate(x.n, g.id))}`}`;
             return `<td>${cell(st, tip, r ? reportHref(r) : null, r && seeRemarks(r.remarks).length)}</td>`;
           }).join('')}
-          <td class="sum">${done}/${due}</td></tr>`;
+          <td class="sum">${gpd.length ? `${done}/${gpd.length}` : '—'}</td></tr>`;
       }).join('')}</tbody></table></div></section>`;
 
     const recent = canon.slice(0, 8);
@@ -752,11 +733,11 @@
       .sort((a, b) => Date.parse(b.m.at) - Date.parse(a.m.at)).slice(0, 7);
     html += `<div class="grid cols-2 section">
       <section class="card"><div class="card-head"><h2>Latest submissions</h2><a class="small" href="#/review?tab=all">View all</a></div>
-        <ul class="feed">${recent.map((r) => `<li>${avatar(r.author, 'sm')}<div class="txt"><a href="${reportHref(r)}"><span class="gid">${esc(r.groupId)}</span> Week ${esc(r.week)} · ${r.type === 'weekly' ? 'group report' : esc(r.studentName || r.author)}</a>
-          <div class="q">${esc(r.type === 'weekly' && r.milestone && !r.milestone.startsWith('No ') ? r.milestone : (r.activities || '').replace(/^[-*]\s*/gm, '').split('\n')[0])}</div></div><time>${rel(r.createdAt)}</time></li>`).join('') || '<li class="muted">No submissions yet.</li>'}</ul></section>
+        <ul class="feed">${recent.map((r) => `<li>${avatar(r.author, 'sm')}<div class="txt"><a href="${reportHref(r)}"><span class="gid">${esc(r.groupId)}</span> ${esc(msTitle(r.milestone))} · ${r.type === 'group' ? 'group report' : esc(r.studentName || r.author)}</a>
+          <div class="q">${esc((r.activities || '').replace(/^[-*]\s*/gm, '').split('\n')[0])}</div></div><time>${rel(r.createdAt)}</time></li>`).join('') || '<li class="muted">No submissions yet.</li>'}</ul></section>
       <section class="card"><div class="card-head"><h2>Recent faculty remarks</h2></div>
         <ul class="feed">${remarks.map(({ m, r, g }) => `<li>${avatar(m.by, 'sm')}<div class="txt"><strong>${esc(facultyName(m.by))}</strong> on
-          ${r ? `<a href="${reportHref(r)}"><span class="gid">${esc(r.groupId)}</span> Week ${esc(r.week)}${r.type === 'individual' ? ' · ' + esc(r.studentName || r.author) : ''}</a>` : `<a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> registration</a>`}
+          ${r ? `<a href="${reportHref(r)}"><span class="gid">${esc(r.groupId)}</span> ${esc(msTitle(r.milestone))}${r.type === 'individual' ? ' · ' + esc(r.studentName || r.author) : ''}</a>` : `<a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> registration</a>`}
           ${m.score !== null && m.score !== undefined ? `<span class="chip violet">${esc(m.score)}/${esc(m.outOf || 10)}</span>` : ''}
           <div class="q">${esc(m.text)}</div></div><time>${rel(m.at)}</time></li>`).join('') || '<li class="muted">No remarks yet.</li>'}</ul></section>
     </div>`;
@@ -764,21 +745,16 @@
   }
 
   function groupStats(g) {
-    const m = groupWeekly(g.id);
-    const pd = pastDueWeeks(g.id);
+    const m = groupReports(g.id);
+    const pd = pastDue(g.id);
     const reports = [...m.values()];
-    const latestMilestone = reports.filter((r) => r.milestone && !r.milestone.startsWith('No ')).sort((a, b) => b.week - a.week)[0];
-    const memberReports = canonical(S.ds.reports).filter((r) => r.type === 'individual' && r.groupId === g.id);
     return {
-      submitted: reports.length,
-      dueDone: pd.filter((w) => m.get(w)).length,
       due: pd.length,
+      dueDone: pd.filter((n) => m.get(n)).length,
       late: reports.filter((r) => r.late).length,
-      reviewed: reports.filter((r) => seeRemarks(r.remarks).length).length,
-      latestMilestone: latestMilestone ? latestMilestone.milestone : null,
-      milestonesDone: new Set(reports.map((r) => r.milestone).filter((x) => milestoneNames().includes(x))).size,
+      latest: Math.max(0, ...m.keys()),
       last: reports.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] || null,
-      individual: memberReports.length,
+      individual: canonical(S.ds.reports).filter((r) => r.type === 'individual' && r.groupId === g.id).length,
       attention: reports.some((r) => r.flags.some((f) => FLAG_TEXT[f] && FLAG_TEXT[f][0] === 'bad')),
     };
   }
@@ -791,7 +767,7 @@
     const opts = (key) => [...new Set(ds.groups.map((g) => g[key]).filter(Boolean))].sort();
     const sel = (id, label, values) => `<select id="${id}" aria-label="${label}"><option value="">${label}: all</option>${values.map((v) => `<option ${f[id] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
     return `<div class="page-head"><div><div class="eyebrow">Project groups</div><h1>${plural(ds.groups.length, 'group')}</h1>
-      <p>Click a group to see its weekly reports, members' individual reports, verified commits and remarks.</p></div>
+      <p>Click a group to see its report for each milestone, members' individual tasks, verified commits and remarks.</p></div>
       <div class="actions"><button class="btn" id="export-all">⬇ Export all reports (CSV)</button>
       ${role() === 'admin' ? `<a class="btn primary" href="${esc(newIssueUrl('1-group-registration.yml'))}" target="_blank" rel="noopener">+ Register group ↗</a>` : ''}</div></div>
       <div class="filters">
@@ -812,15 +788,15 @@
     if (f.sort === 'recent') list = [...list].sort((a, b) => Date.parse(stats.get(b.id).last?.createdAt || 0) - Date.parse(stats.get(a.id).last?.createdAt || 0));
     $('#group-list').innerHTML = list.length ? `<div class="group-grid">${list.map((g) => {
       const s = stats.get(g.id);
-      // Not a link itself: the week boxes inside are links, and a link inside a link splits the card. The title's
+      // Not a link itself: the milestone boxes inside are links, and a link inside a link splits the card. The title's
       // link covers the card instead (.gcard-link in styles.css).
       return `<div class="card gcard">
         <div class="chips"><span class="gid">${esc(g.id)}</span>${g.division ? `<span class="chip">Div ${esc(g.division)}</span>` : ''}${g.domain ? `<span class="chip blue">${esc(g.domain)}</span>` : ''}${s.attention ? '<span class="chip bad">Needs attention</span>' : ''}</div>
         <h3><a class="gcard-link" href="${groupHref(g.id)}">${esc(g.title)}</a></h3>
         <div class="meta">Faculty: ${esc(groupFacultyName(g))} · ${esc(g.members.map((m) => m.name.split(' ')[0]).join(', ') || 'No members listed')}</div>
-        <div>${weekStrip(groupWeekly(g.id), g.id, g.id)}</div>
-        <div class="meta">Latest milestone: <strong style="color:var(--text)">${esc(s.latestMilestone || '—')}</strong></div>
-        <div class="stats"><div><b>${s.dueDone}/${s.due}</b>due reports</div><div><b>${s.individual}</b>individual</div></div>
+        <div>${msStrip(groupReports(g.id), g.id, g.id)}</div>
+        <div class="meta">Latest group report: <strong style="color:var(--text)">${s.latest ? esc(msTitle(s.latest)) : '—'}</strong></div>
+        <div class="stats"><div><b>${s.dueDone}/${s.due}</b>due reports</div><div><b>${s.individual}</b>individual tasks</div></div>
       </div>`;
     }).join('')}</div>` : '<div class="card empty"><h3>No groups match</h3><p>Try clearing the filters.</p></div>';
   }
@@ -831,11 +807,19 @@
     const s = groupStats(g);
     const repo = g.repo && safeUrl(g.repo.url);
     const all = S.ds.reports.filter((r) => r.groupId === g.id);
-    const weekly = all.filter((r) => r.type === 'weekly').sort((a, b) => (b.week - a.week) || (Date.parse(b.createdAt) - Date.parse(a.createdAt)));
-    const indiv = all.filter((r) => r.type === 'individual').sort((a, b) => (b.week - a.week) || (Date.parse(b.createdAt) - Date.parse(a.createdAt)));
-    const doneMilestones = new Map();
-    for (const r of canonical(weekly)) if (milestoneNames().includes(r.milestone) && (!doneMilestones.has(r.milestone) || r.week < doneMilestones.get(r.milestone))) doneMilestones.set(r.milestone, r.week);
-    const allRemarks = [...seeRemarks(g.remarks).map((m) => ({ m, label: 'Group registration' })), ...canonical(all).flatMap((r) => seeRemarks(r.remarks).map((m) => ({ m, r, label: `Week ${r.week} · ${r.type === 'weekly' ? 'group report' : r.studentName || r.author}` })))]
+    const byMs = (a, b) => (b.milestone - a.milestone) || (Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    const groupReps = all.filter((r) => r.type === 'group').sort(byMs);
+    const indiv = all.filter((r) => r.type === 'individual').sort(byMs);
+    /** One milestone of the group: its dates and the state of the group report for it. */
+    const step = (ms) => {
+      const r = groupReports(g.id).get(ms.n);
+      const st = subStatus(r, ms.n, g.id);
+      const state = r ? `<a href="${reportHref(r)}">${r.late ? '! Submitted late' : '✓ Submitted'} ${fmtDate(r.createdAt)}</a><br>${reviewLabel(r)}`
+        : st === 'missing' ? `Not submitted · was due ${fmtDate(dueDate(ms.n, g.id))}`
+          : st === 'open' ? `Open · due ${fmtDate(dueDate(ms.n, g.id))}` : `Starts ${fmtDate(ms.start)}`;
+      return `<div class="step${r ? ' done' : ''}" ${st === 'missing' ? 'style="border-color:var(--critical);color:var(--critical-text)"' : st === 'open' ? 'style="border-color:var(--primary)"' : ''}><b>M${ms.n} · ${esc(msDates(ms))}</b>${esc(ms.name)}${ms.max ? ` <span class="small" style="opacity:.8">(${ms.max} marks)</span>` : ''}<div class="small" style="margin-top:6px">${state}</div></div>`;
+    };
+    const allRemarks = [...seeRemarks(g.remarks).map((m) => ({ m, label: 'Group registration' })), ...canonical(all).flatMap((r) => seeRemarks(r.remarks).map((m) => ({ m, r, label: `${msTitle(r.milestone)} · ${r.type === 'group' ? 'group report' : r.studentName || r.author}` })))]
       .sort((a, b) => Date.parse(b.m.at) - Date.parse(a.m.at));
     const regUrl = safeUrl(g.url);
 
@@ -854,22 +838,20 @@
           <div><span>Division</span>${esc(g.division || '—')}</div>
           <div><span>Repository</span>${repo ? `<a href="${esc(repo)}" target="_blank" rel="noopener">${esc(g.repo.fullName)} ↗</a>` : esc(g.repoInput || '—')}</div>
           <div><span>Registered</span>${fmtDate(g.createdAt)}</div>
-          <div><span>Weekly reports</span>${s.dueDone}/${s.due} due · ${s.late} late</div>
+          <div><span>Group reports</span>${groupReports(g.id).size} of ${milestones().length} milestones · ${s.late} late</div>
         </div>
       </section>
 
-      <section class="card"><div class="card-head"><h2>Weekly submission timeline</h2>${legend()}</div>${weekStrip(groupWeekly(g.id), g.id, g.id)}</section>
-
-      <section class="card"><div class="card-head"><h2>Milestones · SLA factors</h2><span class="muted small">${doneMilestones.size} of ${milestones().length} reported achieved</span></div>
-        <div class="stepper">${milestones().map((ms, i) => { const m = ms.name; const late = !doneMilestones.has(m) && msOver(ms); const now = !doneMilestones.has(m) && !late && (ms.start ? msOpen(ms) : !!ms.from && S.ds.currentWeek >= ms.from && S.ds.currentWeek <= ms.to); return `<div class="step ${doneMilestones.has(m) ? 'done' : ''}" ${late ? 'style="border-color:var(--critical);color:var(--critical-text)"' : now ? 'style="border-color:var(--primary)"' : ''}><b>${doneMilestones.has(m) ? `✓ DONE WEEK ${doneMilestones.get(m)}` : `${i + 1} · ${esc(msDates(ms))}${late ? ' · OVERDUE' : now ? ' · NOW' : ''}`}</b>${esc(m)}${ms.max ? ` <span class="small" style="opacity:.8">(${ms.max} marks)</span>` : ''}${doneMilestones.has(m) && ms.from ? `<div class="small" style="opacity:.8">planned ${esc(msDates(ms))}</div>` : ''}</div>`; }).join('')}</div></section>
+      <section class="card"><div class="card-head"><h2>Milestones · group reports</h2><span class="muted small">${groupReports(g.id).size} of ${milestones().length} submitted</span></div>
+        <div class="stepper">${milestones().map(step).join('')}</div></section>
 
       <section class="card"><div class="card-head"><h2>Members & individual progress</h2><span class="muted small">Click a member to see their reports</span></div>
-        <div class="table-wrap"><table class="data"><thead><tr><th>Student</th><th>Roll no.</th><th>GitHub</th><th>Individual reports (W1–W${cfg().totalWeeks})</th><th class="num">Marks (/${finalOutOf()})</th></tr></thead><tbody>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Student</th><th>Roll no.</th><th>GitHub</th><th>Individual tasks (M1–M${milestones().length})</th><th class="num">Marks (/${finalOutOf()})</th></tr></thead><tbody>
         ${g.members.map((m) => {
           const st = S.idx.studentByKey.get((m.github || m.roll || m.name).toLowerCase());
-          const map = studentWeekly(m.github);
+          const map = studentTasks(m.github);
           return `<tr class="clickable" data-href="${st ? studentHref(st) : ''}"><td><div style="display:flex;gap:8px;align-items:center">${avatar(m.github || m.name, 'sm')}<strong>${esc(m.name)}</strong></div></td><td>${esc(m.roll || '—')}</td>
-            <td>${m.github ? esc(m.github) : '<span class="chip bad">missing</span>'}</td><td>${weekStrip(map, m.name, g.id)}</td>
+            <td>${m.github ? esc(m.github) : '<span class="chip bad">missing</span>'}</td><td>${msStrip(map, m.name, g.id)}</td>
             <td class="num"><strong>${fmtNum(marksTotal(memberKey(m)).final)}</strong></td></tr>`;
         }).join('') || '<tr><td colspan="5" class="muted">No members listed in the registration.</td></tr>'}</tbody></table></div></section>
 
@@ -880,12 +862,12 @@
 
       <div class="section">
         <div class="tabs no-print" role="tablist">
-          <button class="active" data-tab="weekly">Weekly group reports <span class="count">${weekly.length}</span></button>
-          <button data-tab="indiv">Individual reports <span class="count">${indiv.length}</span></button>
+          <button class="active" data-tab="group">Group reports <span class="count">${groupReps.length}</span></button>
+          <button data-tab="indiv">Individual tasks <span class="count">${indiv.length}</span></button>
           <button data-tab="remarks">${role() === 'faculty' ? 'My remarks' : 'All faculty remarks'} <span class="count">${allRemarks.length}</span></button>
         </div>
-        <div class="tab-panel" data-panel="weekly">${weekly.map((r) => reportCard(r, { showGroup: false })).join('') || '<div class="card empty">No weekly reports yet.</div>'}</div>
-        <div class="tab-panel" data-panel="indiv" hidden>${indiv.map((r) => reportCard(r, { showGroup: false })).join('') || '<div class="card empty">No individual reports yet.</div>'}</div>
+        <div class="tab-panel" data-panel="group">${groupReps.map((r) => reportCard(r, { showGroup: false })).join('') || '<div class="card empty">No group reports yet.</div>'}</div>
+        <div class="tab-panel" data-panel="indiv" hidden>${indiv.map((r) => reportCard(r, { showGroup: false })).join('') || '<div class="card empty">No individual tasks yet.</div>'}</div>
         <div class="tab-panel" data-panel="remarks" hidden><div class="card">${allRemarks.length ? `<ul class="feed">${allRemarks.map(({ m, r, label }) => `<li>${avatar(m.by, 'sm')}<div class="txt">
           <strong>${esc(facultyName(m.by))}</strong> · ${r ? `<a href="${reportHref(r)}">${esc(label)}</a>` : esc(label)} ${m.score !== null && m.score !== undefined ? `<span class="chip violet">${esc(m.score)}/${esc(m.outOf || 10)}</span>` : ''}
           <div class="prose small">${mdLite(m.text)}</div></div><time>${fmtDate(m.at)}</time></li>`).join('')}</ul>` : `<p class="empty">${role() === 'faculty' ? 'You have not added remarks to this group yet.' : 'No remarks yet.'}</p>`}</div></div>
@@ -895,8 +877,8 @@
   function viewStudents() {
     const f = S.filters.students;
     return `<div class="page-head"><div><div class="eyebrow">Students</div><h1>${plural(S.idx.students.filter((x) => inScope(x.groupId)).length, 'student')}</h1>
-      <p>Individual weekly submissions by each student, matched by their GitHub account.</p></div>
-      <div class="actions"><button class="btn" id="export-indiv">⬇ Export individual reports (CSV)</button></div></div>
+      <p>Each student's individual task for every milestone, matched by their GitHub account.</p></div>
+      <div class="actions"><button class="btn" id="export-indiv">⬇ Export individual tasks (CSV)</button></div></div>
       <div class="filters"><input type="search" id="sq" placeholder="Search name, roll no., GitHub username…" value="${esc(f.q || '')}" aria-label="Search students">
       <select id="sgroup" aria-label="Group"><option value="">Group: all</option>${visibleGroups().map((g) => `<option ${f.group === g.id ? 'selected' : ''} value="${esc(g.id)}">${esc(g.id)} — ${esc(g.title.slice(0, 40))}</option>`).join('')}</select></div>
       <div class="card" style="padding:6px 8px"><div class="table-wrap" id="student-table"></div></div>`;
@@ -907,13 +889,13 @@
     const q = (f.q || '').toLowerCase().trim();
     const rows = S.idx.students.filter((s) => inScope(s.groupId) && (!f.group || s.groupId === f.group) && (!q || [s.name, s.roll, s.github, s.groupId].join(' ').toLowerCase().includes(q)))
       .sort((a, b) => a.groupId.localeCompare(b.groupId, 'en', { numeric: true }) || String(a.roll).localeCompare(String(b.roll)));
-    $('#student-table').innerHTML = rows.length ? `<table class="data"><thead><tr><th>Student</th><th>Roll no.</th><th>Group</th><th class="num">Reports</th><th class="num">Due weeks covered</th><th class="num">Late</th><th>Last submitted</th><th class="num">Marks (/${finalOutOf()})</th></tr></thead><tbody>
+    $('#student-table').innerHTML = rows.length ? `<table class="data"><thead><tr><th>Student</th><th>Roll no.</th><th>Group</th><th class="num">Tasks</th><th class="num">Due milestones covered</th><th class="num">Late</th><th>Last submitted</th><th class="num">Marks (/${finalOutOf()})</th></tr></thead><tbody>
       ${rows.map((s) => {
-        const map = studentWeekly(s.github);
+        const map = studentTasks(s.github);
         const rs = [...map.values()];
         const last = rs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
-        const pd = pastDueWeeks(s.groupId);
-        const covered = pd.filter((w) => map.get(w)).length;
+        const pd = pastDue(s.groupId);
+        const covered = pd.filter((n) => map.get(n)).length;
         return `<tr class="clickable" data-href="${studentHref(s)}"><td><div style="display:flex;gap:8px;align-items:center">${avatar(s.github || s.name, 'sm')}<div><strong>${esc(s.name)}</strong>${s.unlisted ? ' <span class="chip bad">not in group list</span>' : ''}<div class="muted small">${esc(s.github || 'no GitHub username')}</div></div></div></td>
           <td>${esc(s.roll || '—')}</td><td><span class="gid">${esc(s.groupId)}</span></td><td class="num">${rs.length}</td>
           <td class="num">${pd.length ? `${covered}/${pd.length}` : '—'} ${pd.length && covered < pd.length ? '<span class="chip bad" style="margin-left:4px">' + (pd.length - covered) + ' missing</span>' : ''}</td>
@@ -925,7 +907,7 @@
     const s = S.idx.studentByKey.get(String(key).toLowerCase());
     if (!s) return notFound('Student not found.');
     const g = S.idx.groups.get(s.groupId);
-    const reports = S.ds.reports.filter((r) => r.type === 'individual' && s.github && r.author.toLowerCase() === s.github.toLowerCase()).sort((a, b) => b.week - a.week);
+    const reports = S.ds.reports.filter((r) => r.type === 'individual' && s.github && r.author.toLowerCase() === s.github.toLowerCase()).sort((a, b) => b.milestone - a.milestone);
     const canon = canonical(reports);
     const hours = canon.reduce((a, r) => a + (r.hours || 0), 0);
     const verifiedCommits = canon.flatMap((r) => r.commits).filter((c) => c.status === 'verified').length;
@@ -934,27 +916,27 @@
     return `<div class="page-head"><div><div class="eyebrow"><a href="#/students">Students</a> / ${esc(s.name)}</div>
       <h1 style="display:flex;gap:12px;align-items:center">${avatar(s.github || s.name)} ${esc(s.name)}</h1>
       <p>${s.roll ? `Roll no. ${esc(s.roll)} · ` : ''}${s.github ? `GitHub <strong>${esc(s.github)}</strong> · ` : ''}${g ? `<a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> ${esc(g.title)}</a>` : `Group ${esc(s.groupId)} (not registered)`}</p></div>
-      <div class="actions">${member ? reportButtons({ pdf: pdfFor((f) => f.kind === 'student' && f.student === s.key), print: printHref('student=' + encodeURIComponent(s.key)) }) : ''}<a class="btn primary" href="#/submit?group=${encodeURIComponent(s.groupId)}&member=${encodeURIComponent(s.key)}">Submit individual report</a></div></div>
-      <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-        <div class="kpi"><div class="label">Individual reports</div><div class="value">${canon.length}</div><div class="sub">${pastDueWeeks(s.groupId).filter((w) => studentWeekly(s.github).get(w)).length} of ${pastDueWeeks(s.groupId).length} due weeks</div></div>
+      <div class="actions">${member ? reportButtons({ pdf: pdfFor((f) => f.kind === 'student' && f.student === s.key), print: printHref('student=' + encodeURIComponent(s.key)) }) : ''}<a class="btn primary" href="#/submit?group=${encodeURIComponent(s.groupId)}&member=${encodeURIComponent(s.key)}">Submit individual task</a></div></div>
+      <section class="kpis four">
+        <div class="kpi"><div class="label">Individual tasks</div><div class="value">${canon.length}</div><div class="sub">${pastDue(s.groupId).length ? `${pastDue(s.groupId).filter((n) => studentTasks(s.github).get(n)).length} of ${plural(pastDue(s.groupId).length, 'due milestone')}` : `of ${plural(milestones().length, 'milestone')} · none due yet`}</div></div>
         <div class="kpi"><div class="label">Hours logged</div><div class="value">${hours}</div><div class="sub">self-reported</div></div>
         <div class="kpi"><div class="label">Verified commits</div><div class="value">${verifiedCommits}</div><div class="sub">across all reports</div></div>
         <div class="kpi"><div class="label">Marks</div><div class="value">${fmtNum(mt.final)}<span class="muted" style="font-size:1rem;font-weight:500"> / ${finalOutOf()}</span></div><div class="sub">${mt.count} of ${markMilestones().length} milestones marked</div></div>
       </section>
-      <section class="card"><div class="card-head"><h2>Weekly timeline</h2>${legend()}</div>${weekStrip(studentWeekly(s.github), s.name, s.groupId)}</section>
+      <section class="card"><div class="card-head"><h2>Individual tasks by milestone</h2>${legend()}</div>${msStrip(studentTasks(s.github), s.name, s.groupId)}</section>
       ${member && g ? `<section class="card"><div class="card-head"><h2>SLA marks</h2><span class="muted small">by ${esc(groupFacultyName(g))}</span></div>${marksheet([{ member, group: g }])}</section>` : ''}
-      <div class="section">${reports.map((r) => reportCard(r)).join('') || '<div class="card empty">No individual reports yet.</div>'}</div>`;
+      <div class="section">${reports.map((r) => reportCard(r)).join('') || '<div class="card empty">No individual tasks yet.</div>'}</div>`;
   }
 
   function viewReport(num) {
     const r = S.idx.byIssue.get(Number(num));
     if (!r) return notFound(`Report #${esc(num)} is not available — it may have been removed by the teacher or an admin.`);
-    const map = r.type === 'weekly' ? groupWeekly(r.groupId) : studentWeekly(r.author);
-    const prev = map.get(r.week - 1);
-    const next = map.get(r.week + 1);
-    return `<div class="page-head"><div><div class="eyebrow"><a href="${groupHref(r.groupId)}">${esc(r.groupId)}</a> / Week ${esc(r.week)} / #${esc(r.issue)}</div>
-      <h1>${r.type === 'weekly' ? 'Weekly group report' : 'Individual report'} — Week ${esc(r.week)}</h1></div>
-      <div class="actions">${prev ? `<a class="btn" href="${reportHref(prev)}">← Week ${prev.week}</a>` : ''}${next ? `<a class="btn" href="${reportHref(next)}">Week ${next.week} →</a>` : ''}</div></div>
+    const map = r.type === 'group' ? groupReports(r.groupId) : studentTasks(r.author);
+    const prev = map.get(r.milestone - 1);
+    const next = map.get(r.milestone + 1);
+    return `<div class="page-head"><div><div class="eyebrow"><a href="${groupHref(r.groupId)}">${esc(r.groupId)}</a> / ${esc(msTitle(r.milestone))} / #${esc(r.issue)}</div>
+      <h1>${r.type === 'group' ? 'Group report' : 'Individual task'} — ${esc(msTitle(r.milestone))}</h1></div>
+      <div class="actions">${prev ? `<a class="btn" href="${reportHref(prev)}">← M${prev.milestone}</a>` : ''}${next ? `<a class="btn" href="${reportHref(next)}">M${next.milestone} →</a>` : ''}</div></div>
       ${reportCard(r)}`;
   }
 
@@ -966,8 +948,8 @@
       <div class="actions"><button class="btn" id="export-all">⬇ Export all reports (CSV)</button></div></div>
       <div class="filters">
         ${role() === 'admin' ? facSelect('rguide', f.guide) : ''}
-        <select id="rtype" aria-label="Type"><option value="">Type: all</option><option value="weekly" ${f.type === 'weekly' ? 'selected' : ''}>Weekly group reports</option><option value="individual" ${f.type === 'individual' ? 'selected' : ''}>Individual reports</option></select>
-        <select id="rweek" aria-label="Week"><option value="">Week: all</option>${weeks().map((w) => `<option value="${w}" ${String(f.week) === String(w) ? 'selected' : ''}>Week ${w}</option>`).join('')}</select>
+        <select id="rtype" aria-label="Type"><option value="">Type: all</option><option value="group" ${f.type === 'group' ? 'selected' : ''}>Group reports</option><option value="individual" ${f.type === 'individual' ? 'selected' : ''}>Individual tasks</option></select>
+        <select id="rms" aria-label="Milestone"><option value="">Milestone: all</option>${milestones().map((ms) => `<option value="${ms.n}" ${String(f.ms) === String(ms.n) ? 'selected' : ''}>${esc(msLabel(ms))}</option>`).join('')}</select>
       </div>
       <div class="tabs" id="review-tabs"></div><div id="review-list"></div>`;
   }
@@ -976,7 +958,7 @@
     const f = S.filters.review;
     const base = canonical(S.ds.reports).filter((r) => inScope(r.groupId)).filter((r) => {
       const g = S.idx.groups.get(r.groupId);
-      return (role() !== 'admin' || !f.guide || (g && g.faculty && g.faculty.github.toLowerCase() === f.guide)) && (!f.type || r.type === f.type) && (!f.week || String(r.week) === String(f.week));
+      return (role() !== 'admin' || !f.guide || (g && g.faculty && g.faculty.github.toLowerCase() === f.guide)) && (!f.type || r.type === f.type) && (!f.ms || String(r.milestone) === String(f.ms));
     });
     const bad = (r) => r.flags.some((x) => FLAG_TEXT[x] && FLAG_TEXT[x][0] === 'bad');
     const tabs = {
@@ -1002,9 +984,9 @@
         <table class="data"><thead><tr><th>Issue</th><th>Title</th><th>Reason</th></tr></thead><tbody>${list.map((x) => `<tr><td>${safeUrl(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">#${esc(x.issue)}</a>` : '#' + esc(x.issue)}</td><td>${esc(x.title)}</td><td>${esc(x.reason)}</td></tr>`).join('')}</tbody></table></div>`;
       return;
     }
-    $('#review-list').innerHTML = list.length ? `<div class="card" style="padding:6px 8px"><div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Week</th><th>Report</th><th>Submitted</th><th>Checks</th><th>Review</th><th></th></tr></thead><tbody>
-      ${list.map((r) => `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td>${esc(r.week)}</td>
-        <td>${r.type === 'weekly' ? 'Group report' : esc(r.studentName || r.author)}<div class="muted small">by ${esc(r.author)}</div></td>
+    $('#review-list').innerHTML = list.length ? `<div class="card" style="padding:6px 8px"><div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Milestone</th><th>Report</th><th>Submitted</th><th>Checks</th><th>Review</th><th></th></tr></thead><tbody>
+      ${list.map((r) => `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td>${esc(msTitle(r.milestone))}</td>
+        <td>${r.type === 'group' ? 'Group report' : esc(r.studentName || r.author)}<div class="muted small">by ${esc(r.author)}</div></td>
         <td class="nowrap">${fmtDate(r.createdAt)}<div class="muted small">${rel(r.createdAt)}</div></td>
         <td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
         <td>${reviewChip(r)}${seeRemarks(r.remarks).length ? ` <span class="chip violet">${seeRemarks(r.remarks).length}</span>` : ''}</td>
@@ -1016,7 +998,7 @@
     const groups = S.ds.groups;
     const gsel = q.get('group') || '';
     const msel = q.get('member') || '';
-    const cw = Math.max(1, Math.min(S.ds.currentWeek || 1, cfg().totalWeeks));
+    const cur = curMs() || 1;
     return `<div class="page-head"><div><div class="eyebrow">Students</div><h1>Submit a progress report</h1>
       <p>Reports are submitted as GitHub issues in <a href="${esc(S.ds.repoUrl)}" target="_blank" rel="noopener">${esc(S.ds.repo)}</a>. Pick your group below and we'll pre-fill the form for you.</p></div></div>
       ${DEMO ? '<div class="callout warn" style="margin-bottom:14px">You are in demo mode — the buttons below still open the <strong>real</strong> submission forms.</div>' : ''}
@@ -1024,23 +1006,23 @@
         <section class="card stepcard"><h2>Register your group (once per semester)</h2>
           <p class="muted">One member registers the group with the project title, repository URL and every member's roll number, name and GitHub username. Only listed GitHub accounts can submit reports for the group.</p>
           <a class="btn" href="${esc(newIssueUrl('1-group-registration.yml'))}" target="_blank" rel="noopener">🧑‍🤝‍🧑 Register a new group ↗</a></section>
-        <section class="card stepcard"><h2>Choose your group and week</h2>
+        <section class="card stepcard"><h2>Choose your group and milestone</h2>
           <div class="form-row">
             <div class="field"><label for="s-group">Group</label><select id="s-group"><option value="">— Select your group —</option>${groups.map((g) => `<option value="${esc(g.id)}" ${g.id === gsel ? 'selected' : ''}>${esc(g.id)} — ${esc(g.title)}</option>`).join('')}</select></div>
-            <div class="field"><label for="s-member">I am (for individual report)</label><select id="s-member"></select></div>
-            <div class="field"><label for="s-week">Week number</label><input id="s-week" type="number" min="1" max="${cfg().totalWeeks}" value="${cw}"></div>
+            <div class="field"><label for="s-member">I am (for individual task)</label><select id="s-member"></select></div>
+            <div class="field"><label for="s-ms">Milestone</label><select id="s-ms">${milestones().map((ms) => `<option value="${ms.n}" ${ms.n === cur ? 'selected' : ''}>${esc(msLabel(ms))} · ${esc(msDates(ms))}</option>`).join('')}</select></div>
             <div class="field"><label for="s-date">Report date</label><input id="s-date" type="date" value="${today()}"></div>
           </div>
           <p class="small muted" id="s-due"></p></section>
         <section class="card stepcard"><h2>Open the pre-filled form on GitHub</h2>
-          <p class="muted">Fill in activities, milestone and your <strong>Git commit IDs</strong> (run <code>git log --oneline</code> in your project repository), then click <em>Create</em>. A bot verifies the commits within a couple of minutes and the dashboard updates.</p>
-          <div class="actions"><a class="btn primary" id="go-weekly" target="_blank" rel="noopener">📅 Weekly group report ↗</a><a class="btn primary" id="go-indiv" target="_blank" rel="noopener">🧑‍💻 Individual report ↗</a></div>
+          <p class="muted">Fill in the activities and your <strong>Git commit IDs</strong> (run <code>git log --oneline</code> in your project repository), then click <em>Create</em>. A bot verifies the commits within a couple of minutes and the dashboard updates.</p>
+          <div class="actions"><a class="btn primary" id="go-group" target="_blank" rel="noopener">👥 Group report ↗</a><a class="btn primary" id="go-indiv" target="_blank" rel="noopener">👤 Individual task ↗</a></div>
           <p class="small muted" style="margin-top:10px">Made a mistake? Don't open a new issue — <strong>edit</strong> the one you submitted. The checks re-run automatically.</p></section>
       </div>`;
   }
 
   function wireSubmit() {
-    const gEl = $('#s-group'); const mEl = $('#s-member'); const wEl = $('#s-week'); const dEl = $('#s-date');
+    const gEl = $('#s-group'); const mEl = $('#s-member'); const msEl = $('#s-ms'); const dEl = $('#s-date');
     const preMember = new URLSearchParams(location.hash.split('?')[1] || '').get('member') || '';
     const fillMembers = () => {
       const g = S.idx.groups.get(gEl.value);
@@ -1048,22 +1030,20 @@
     };
     const update = () => {
       const g = S.idx.groups.get(gEl.value);
-      const w = Math.max(1, Math.min(Number(wEl.value) || 1, cfg().totalWeeks));
+      const ms = msOf(Number(msEl.value));
       const m = g && g.members.find((x) => (x.github || x.roll || x.name).toLowerCase() === mEl.value);
       const gid = g ? g.id : '';
-      $('#go-weekly').href = newIssueUrl('2-weekly-report.yml', { group: gid, week: w, date: dEl.value }, `[Weekly] ${gid || 'G__'} · Week ${w}`);
-      $('#go-indiv').href = newIssueUrl('3-individual-report.yml', { group: gid, week: w, date: dEl.value, name: m && m.name, roll: m && m.roll }, `[Individual] ${gid || 'G__'} · Week ${w} · ${m ? m.name : 'Your name'}`);
-      const rw = g && groupWeekly(g.id).get(w);
-      $('#s-due').innerHTML = `Week ${w} report is due by <strong>${fmtDate(dueDate(w, gid))}</strong> (${customDue(w, gid) ? 'deadline set by your teacher' : weekIsSet(w) || !grace() ? `week ${w} runs ${fmtDate(cfgWeekStart(w))} – ${fmtDate(cfgWeekEnd(w))}${dueOnLastDay(w) ? '; due on its last day' : ''}` : `${fmtDate(cfgWeekStart(w))} – ${fmtDate(cfgWeekEnd(w))} plus ${plural(grace(), 'grace day')}`}).`
-        + (rw ? ` <span class="chip warn">Your group already submitted week ${w} — <a href="${reportHref(rw)}">view</a>. Edit that issue instead of submitting again.</span>` : '');
+      $('#go-group').href = groupReportUrl(gid, ms, { date: dEl.value });
+      $('#go-indiv').href = individualTaskUrl(gid, ms, m, { date: dEl.value });
+      const rep = g && groupReports(g.id).get(ms.n);
+      $('#s-due').innerHTML = `${esc(msLabel(ms))} runs ${esc(msDates(ms))}; its reports are due by <strong>${fmtDate(dueDate(ms.n, gid))}</strong>${customDue(ms.n, gid) ? ' (deadline set by your teacher)' : ''}.`
+        + (rep ? ` <span class="chip warn">Your group already submitted its M${ms.n} report — <a href="${reportHref(rep)}">view</a>. Edit that issue instead of submitting again.</span>` : '');
     };
     gEl.addEventListener('change', () => { fillMembers(); update(); });
-    [mEl, wEl, dEl].forEach((el) => el.addEventListener('input', update));
+    [mEl, msEl, dEl].forEach((el) => el.addEventListener('input', update));
     fillMembers();
     update();
   }
-  const cfgWeekStart = (w) => weekRange(w).start;
-  const cfgWeekEnd = (w) => weekRange(w).end;
 
   function viewHelp() {
     const c = cfg();
@@ -1071,26 +1051,26 @@
       <p>Everything lives on GitHub: students submit reports as issues, a bot verifies commits, faculty add remarks as comments, and this dashboard is rebuilt automatically.</p></div></div>
       <div class="flow">
         <div class="card"><h3><span class="ico">1</span>Register</h3><p class="small muted">Each group registers once with its project, repository and members' GitHub usernames.</p></div>
-        <div class="card"><h3><span class="ico">2</span>Report weekly</h3><p class="small muted">Group + individual reports: date, activities, milestone and Git commit IDs.</p></div>
+        <div class="card"><h3><span class="ico">2</span>Report each milestone</h3><p class="small muted">Group report + individual tasks: date, activities and Git commit IDs.</p></div>
         <div class="card"><h3><span class="ico">3</span>Auto-verify</h3><p class="small muted">A GitHub Action checks each commit exists in the group repo, flags late or invalid reports and comments the result.</p></div>
         <div class="card"><h3><span class="ico">4</span>Faculty remarks</h3><p class="small muted">Faculty comment <code>/remark …</code> on the issue; it appears here and the students are notified by GitHub.</p></div>
       </div>
       <div class="grid cols-2 section">
         <section class="card"><h2>For students</h2><p class="callout" style="margin:0 0 10px">New to GitHub? The <a href="#/guide"><strong>📗 Student guide</strong></a> explains every step — account, repository, commit, push and submitting — with fixes for common problems.</p><ul>
           <li><strong>Sign in:</strong> on the first page choose <strong>Group</strong>, select your group number and type your GitHub username. You land on <strong>My tasks</strong>.</li>
-          <li>On <em>My tasks</em> fill in this week's task (you can load your commits from the group repository) and click <strong>Submit on GitHub</strong>. GitHub opens with everything filled in — check you are signed in to GitHub as yourself and click <em>Create</em>.</li>
+          <li>On <em>My tasks</em> choose the milestone and fill in your task (you can load your commits from the group repository) and click <strong>Submit on GitHub</strong>. GitHub opens with everything filled in — check you are signed in to GitHub as yourself and click <em>Create</em>.</li>
           <li>Create a GitHub account and make sure your username is listed in your group's registration.</li>
           <li>Commit your project work regularly to your group repository. Keep it <strong>public</strong>, or ask the coordinator to add read access, so commits can be verified.</li>
-          <li>Every week (weeks 1–${esc(c.totalWeeks)}), <strong>any member</strong> submits the <strong>weekly group report</strong>, and <strong>every student</strong> submits their own <strong>individual task</strong> from their own GitHub account.</li>
-          <li>Your assessing teacher reviews each submission: <strong>Approved</strong> or <strong>Needs revision</strong>, with remarks and marks. You get a GitHub notification.</li>
-          <li>Each week's deadline is shown as <em>Due …</em> on My tasks: ${grace() ? `usually the end of the week plus ${plural(grace(), 'grace day')}, or the last day of a week whose dates the admin set` : 'usually the last day of the week'}, unless your teacher sets a different deadline for your group. Week 1 starts on ${fmtDate(weekRange(1).start)} and week ${c.totalWeeks} ends on ${fmtDate(weekRange(c.totalWeeks).end)}.</li>
+          <li>For each of the <strong>${plural(milestones().length, 'milestone')}</strong>, <strong>one member</strong> submits the <strong>group report</strong>, and <strong>every student</strong> submits their own <strong>individual task</strong> from their own GitHub account.</li>
+          <li>Your assessing teacher reviews each submission: <strong>Approved</strong> or <strong>Needs revision</strong>, with remarks, and gives you one mark per milestone. You get a GitHub notification.</li>
+          <li>Both are due on the milestone's last date, which is also the day your teacher assesses it, unless your teacher sets a different deadline for your group: ${milestones().map((ms) => `<strong>M${ms.n}</strong> ${esc(msDates(ms))}`).join(' · ')}.</li>
           <li>Find commit IDs with <code>git log --oneline</code>, or copy them from the repository's <em>Commits</em> page on GitHub.</li>
-          <li>Wrong details, or revision requested? <strong>Edit</strong> your issue; don't create a duplicate. For your individual task, the latest submission for a week replaces earlier ones. A group report belongs to the member who submitted it first: once it is in, the others can't submit one for that week, and only that member can edit it.</li>
+          <li>Wrong details, or revision requested? <strong>Edit</strong> your issue; don't create a duplicate. For your individual task, the latest submission for a milestone replaces earlier ones. A group report belongs to the member who submitted it first: once it is in, the others can't submit one for that milestone, and only that member can edit it.</li>
         </ul><a class="btn primary" href="#/submit">Submit a report</a></section>
         <section class="card"><h2>For faculty</h2>
           <p><strong>Sign in:</strong> click <em>Faculty sign in</em> (top right). Faculty use their own GitHub account (GitHub username + password); the first time on a device you create a sign-in key on GitHub and paste it. After signing in you land on your dashboard, where <em>✎ Enter marks</em> and <em>✎ Add remark</em> save directly. Only the groups assigned to you can be marked.</p>
           <p>The dashboard saves your entries as comments on the GitHub issues. You can also type these comments on GitHub yourself:</p>
-          <table class="data cmds"><tbody>
+          <div class="table-wrap"><table class="data cmds"><tbody>
             <tr><td><code>/approve</code> or <code>/revise</code></td><td>Your review decision for the submission (assessing teacher or coordinator). Shown as <em>Approved</em> / <em>Needs revision</em> on the dashboard and in the PDF reports.</td></tr>
             <tr><td><code>/remark Good progress, add test cases.</code></td><td>Records a remark (multi-line allowed).</td></tr>
             <tr><td><code>/remove Duplicate submission</code></td><td>Removes the submission (assessing teacher or admin) — same as the <strong>🗑 Remove</strong> button. The student is emailed the reason and can submit again; an admin can restore it on GitHub with <em>Reopen issue</em>.</td></tr>
@@ -1098,10 +1078,10 @@
 22CE001: 8
 22CE002: 7.5
 22CE003: 9</pre></td><td><strong>SLA marks for one milestone</strong>, one line per student by roll number or GitHub username, out of that milestone's maximum: ${markMilestones().map((ms) => `M${ms.n} ${esc(ms.short)} (${ms.max}, ${esc(msDates(ms))})`).join(' · ')}. Post on the group's registration issue, on or after the milestone's start date. Saving again replaces the earlier marks. The bot reacts 👍 when recorded, 😕 if something needs fixing. Easiest: use <strong>✎ Enter marks</strong> on your <a href="#/faculty">faculty dashboard</a>.</td></tr>
-            <tr><td><code>/deadline week 3 2027-01-05</code></td><td><strong>Week 3's deadline for this group</strong> — its group report and every member's individual task (assessing teacher or admin). Post on the group's registration issue; <code>/deadline week 3 reset</code> goes back to the default. Easiest: <strong>📅 Deadlines</strong> on your <a href="#/faculty">faculty dashboard</a>, for several groups at once.</td></tr>
+            <tr><td><code>/deadline milestone 2 2027-01-15</code></td><td><strong>M2's deadline for this group</strong> — its group report and every member's individual task (assessing teacher or admin). Post on the group's registration issue; <code>/deadline milestone 2 reset</code> goes back to the milestone's last date. Easiest: <strong>📅 Deadlines</strong> on your <a href="#/faculty">faculty dashboard</a>, for several groups at once.</td></tr>
             <tr><td>Comment on a <em>registration</em> issue</td><td>Group-level remark (e.g. project approval).</td></tr>
             <tr><td>Close an issue as <em>not planned</em> or add label <code>excluded</code></td><td>Removes spam or duplicates from the dashboard.</td></tr>
-          </tbody></table>
+          </tbody></table></div>
           <p class="small muted" style="margin-top:10px">Remarks can be added by any configured faculty or coordinator. <strong>Marks</strong> are accepted only from the group's assessing faculty (set in <code>config.json</code>) or a coordinator. Students' <code>/remark</code> and <code>/marks</code> comments are ignored. To change marks, post them again (the latest entry counts) or edit your comment.</p></section>
       </div>
       <section class="card section"><h2>Automated checks on every report</h2>
@@ -1109,14 +1089,14 @@
           <tr><td><span class="chip ok">✓ Commits verified</span></td><td>Every commit ID exists in the group's registered repository.</td></tr>
           <tr><td><span class="chip bad">✕ Commit not found</span></td><td>A commit ID does not exist in the repository (typo, wrong repo, or not pushed).</td></tr>
           <tr><td><span class="chip warn">? Not verifiable</span></td><td>The repository is private or missing. An admin can add a <code>VERIFY_TOKEN</code> secret with read access.</td></tr>
-          <tr><td><span class="chip warn">! Late</span></td><td>Submitted after the week's deadline (${grace() ? `end of week + ${plural(grace(), 'grace day')}, the last day of a week the admin scheduled` : 'usually the last day of the week'}, or the deadline the teacher set for the group).</td></tr>
+          <tr><td><span class="chip warn">! Late</span></td><td>Submitted after the milestone's last date, or after the deadline the teacher set for the group.</td></tr>
           <tr><td><span class="chip bad">Submitter not a group member</span></td><td>The GitHub account that opened the issue isn't listed in the group registration.</td></tr>
           <tr><td><span class="chip bad">Group not registered</span></td><td>The group number doesn't match any registration.</td></tr>
         </tbody></table></div></section>
       <section class="card section"><h2>Progress reports (PDF)</h2>
-        <p>Complete progress reports for every group (weekly group reports, each member's individual progress, marks, milestones and signature blocks), every student, a consolidated marksheet and an all-groups file are generated as PDFs every night. After week ${esc(c.totalWeeks)} closes (${fmtDate(dueDate(c.totalWeeks))}) the nightly run produces the <strong>final</strong> reports. Download them from <a href="#/reports">Reports</a>, or use <em>🖨 Print</em> → <em>Save as PDF</em> any time.</p></section>
+        <p>Complete progress reports for every group (its report for each milestone, each member's individual progress, marks and signature blocks), every student, a consolidated marksheet and an all-groups file are generated as PDFs every night. After the last milestone closes (${fmtDate(lastDate())}) the nightly run produces the <strong>final</strong> reports. Download them from <a href="#/reports">Reports</a>, or use <em>🖨 Print</em> → <em>Save as PDF</em> any time.</p></section>
       <section class="card section" ${role() === 'admin' ? '' : 'hidden'}><h2>Administration</h2>
-        <p>Semester settings live in <code>config.json</code> in the <a href="${esc(S.ds.repoUrl)}" target="_blank" rel="noopener">tracker repository</a>: semester dates (${fmtDate(c.semesterStart)}${c.semesterEnd ? ' – ' + fmtDate(c.semesterEnd) : ''}), number of weeks (${esc(c.totalWeeks)}), grace days (${esc(c.graceDays)}), faculty GitHub usernames and the milestone list. Commit a change and the dashboard is rebuilt within a few minutes. The data also refreshes nightly.</p>
+        <p>Semester settings live in <code>config.json</code> in the <a href="${esc(S.ds.repoUrl)}" target="_blank" rel="noopener">tracker repository</a>: semester dates (${fmtDate(c.semesterStart)}${c.semesterEnd ? ' – ' + fmtDate(c.semesterEnd) : ''}), faculty GitHub usernames and the milestones (their dates and descriptions are easier to change with <strong>🎯 Edit milestones</strong> on the home page). Commit a change and the dashboard is rebuilt within a few minutes. The data also refreshes nightly.</p>
         <p class="muted small">Data last generated ${fmtDateTime(S.ds.generatedAt)}. <a href="?demo#/">Explore the demo with sample data</a>.</p></section>`;
   }
 
@@ -1138,9 +1118,9 @@
     const step = (id, title, body) => `<li class="g-step"><span class="g-num">${id}</span><div><h3>${title}</h3>${body}</div></li>`;
     const ext = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
     const invite = repo ? ext(`https://github.com/${repoPath}/invitations`, `github.com/${esc(repoPath)}/invitations`) : '<code>github.com/leader-username/project-name/invitations</code>';
-    const toc = [['g-rules', 'Golden rules'], ['g-setup', 'A · One-time setup'], ['g-weekly', 'B · Every week'], ['g-problems', 'C · Problems & fixes'], ['g-videos', 'D · Videos']];
+    const toc = [['g-rules', 'Golden rules'], ['g-setup', 'A · One-time setup'], ['g-each', 'B · For each milestone'], ['g-problems', 'C · Problems & fixes'], ['g-videos', 'D · Videos']];
     return `<div class="page-head"><div><div class="eyebrow">Student guide</div><h1>Using GitHub for your capstone project</h1>
-        <p>Step by step, for students who have never used GitHub. Do <strong>Part A once</strong> at the start of the semester, then <strong>Part B every week</strong>.</p></div>
+        <p>Step by step, for students who have never used GitHub. Do <strong>Part A once</strong> at the start of the semester, then <strong>Part B for each milestone</strong>.</p></div>
         <div class="actions no-print"><button class="btn" id="guide-copy">🔗 Copy link</button><button class="btn" onclick="window.print()">🖨 Print</button></div></div>
       <nav class="guide-toc no-print" aria-label="Guide sections">${toc.map(([id, t]) => `<button class="chip" data-jump="${id}">${t}</button>`).join('')}</nav>
       <div class="callout" style="margin-bottom:16px">${st
@@ -1150,12 +1130,12 @@
       <section class="card" id="g-rules"><h2>⭐ Golden rules</h2><ul class="g-rules">
         <li>Always use <strong>your own</strong> GitHub account — never a friend's, a teacher's or the lab's.</li>
         <li>Submit only through <strong>My tasks</strong> in this tracker. Never fork or edit the tracker's own repository on GitHub.</li>
-        <li><strong>Every student</strong> submits an individual task every week; <strong>one member</strong> (usually the group leader) also submits the group report. Once it is in, it is locked for the other members.</li>
+        <li><strong>Every student</strong> submits an individual task for each milestone; <strong>one member</strong> (usually the group leader) also submits the group report. Once it is in, it is locked for the other members.</li>
         <li>Made a mistake? <strong>Edit</strong> your report on GitHub — don't submit a new one.</li>
         <li>Never share your GitHub password or sign-in codes with anyone.</li>
       </ul></section>
 
-      <section class="card section" id="g-setup"><h2>Part A — One-time setup</h2><p class="muted small">At the start of the semester, before week 1.</p><ol class="g-steps">
+      <section class="card section" id="g-setup"><h2>Part A — One-time setup</h2><p class="muted small">At the start of the semester, before the first milestone.</p><ol class="g-steps">
         ${step('A1', 'Create your GitHub account', `<p>Go to ${ext('https://github.com/signup', 'github.com/signup')}, choose a simple username (for example <code>rajat-patil</code>) and verify your email. Write your username down and give it to your group leader.</p>`)}
         ${step('A2', 'Group leader: create the group repository', `<p>On GitHub click <strong>+</strong> (top right) → <strong>New repository</strong> → type a name (for example <code>smart-attendance</code>) → choose <strong>Public</strong> → tick <strong>Add a README file</strong> → <strong>Create repository</strong>.</p><p class="small muted">It must be <strong>Public</strong> so the tracker can check your commits.</p>`)}
         ${step('A3', 'Group leader: add your team members', '<p>Open the repository → <strong>Settings</strong> → <strong>Collaborators</strong> → <strong>Add people</strong> → type each member\'s GitHub username → <strong>Add</strong>. GitHub emails each member an invitation.</p>')}
@@ -1166,17 +1146,18 @@
         ${step('A8', 'Tell Git your name', `<p>Inside the project folder run (with the email of your GitHub account):</p>${code(`git config user.name "${st ? st.member.name : 'Your Name'}"\ngit config user.email "you@example.com"`)}<p class="small muted">Use the same email as your GitHub account, so your commits show your name and picture on GitHub.</p>`)}
       </ol></section>
 
-      <section class="card section" id="g-weekly"><h2>Part B — Every week</h2>
-        <p class="muted small">Week 1 starts on ${fmtDate(weekRange(1).start)}; week ${esc(c.totalWeeks)} ends on ${fmtDate(weekRange(c.totalWeeks).end)}. The admin sets each week's dates in <strong>🗓 Week schedule</strong> (otherwise a week runs 7 days). ${grace() ? `A week's reports are due by the end of the week plus ${plural(grace(), 'grace day')}, or on the last day of a week the admin set.` : 'A week\'s reports are due on the last day of the week, unless the admin set another deadline there.'} A group's teacher (or an admin) can set a different deadline for any week in <strong>📅 Deadlines</strong> on their dashboard. Reports after the deadline are marked <strong>Late</strong>.</p>
+      <section class="card section" id="g-each"><h2>Part B — For each milestone</h2>
+        <p class="muted small">There are ${plural(milestones().length, 'milestone')}. For each one you submit one individual task, and your group one group report, by its last date — the day your teacher assesses it. A group's teacher (or the admin) can set a different deadline; <em>My tasks</em> always shows yours. Reports after the deadline are marked <strong>Late</strong>.</p>
+        <div class="table-wrap" style="margin-bottom:12px"><table class="data"><thead><tr><th>#</th><th>Milestone</th><th>From</th><th>Last date · assessment</th></tr></thead><tbody>${milestones().map((ms) => `<tr><td>M${ms.n}</td><td>${esc(ms.name)}</td><td class="nowrap">${fmtDate(ms.start)}</td><td class="nowrap"><strong>${fmtDate(ms.end)}</strong></td></tr>`).join('')}</tbody></table></div>
         <ol class="g-steps">
-        ${step('B1', 'Save your work to GitHub (commit and push)', `<p>In Git Bash, inside your project folder:</p>${code('git pull\ngit add .\ngit commit -m "Week 3: login page form validation"\ngit push')}<p class="small muted"><code>git pull</code> first brings in your teammates' latest work. Write a message that says what you did.</p>`)}
+        ${step('B1', 'Save your work to GitHub (commit and push)', `<p>Do this every time you work on the project, not only before a deadline. In Git Bash, inside your project folder:</p>${code('git pull\ngit add .\ngit commit -m "Login page: form validation"\ngit push')}<p class="small muted"><code>git pull</code> first brings in your teammates' latest work. Write a message that says what you did.</p>`)}
         ${step('B2', 'Copy your commit ID', `${code('git log --oneline -5')}<p>The first word of each line (for example <code>4f55ac1</code>) is a <strong>commit ID</strong>. You can also open your repository on GitHub → <strong>Commits</strong> → click the copy button next to your commit. On <em>My tasks</em>, <strong>Load my commits</strong> can fill them in for you.</p>`)}
         ${step('B3', 'Check you are signed in to GitHub as yourself', `<p>Open ${ext('https://github.com', 'github.com')} and look at the picture at the top right. If it is someone else's account: click it → <strong>Sign out</strong>, then sign in with your own.</p><p class="callout warn small">Your report is saved under <strong>whichever GitHub account is signed in</strong> in the browser — not the username you type in the tracker.</p>`)}
         ${step('B4', 'Sign in to the tracker', '<p>On the <a href="#/">first page</a> choose <strong>Group</strong>, select your group number, type your GitHub username → <strong>Enter</strong>. You land on <strong>My tasks</strong>.</p>')}
-        ${step('B5', 'Submit your individual task — every student', '<p>On <em>My tasks</em>, choose the week, open the <strong>👤 My individual task</strong> tab, fill in what you did, your module, the commit IDs and hours → <strong>Submit my task on GitHub</strong>. GitHub opens with everything filled in: check it and click <strong>Create</strong>.</p>')}
-        ${step('B6', 'Group report — one member', '<p>Once a week for the whole group, by one member (usually the group leader): on <em>My tasks</em>, open the <strong>👥 Group report</strong> tab, fill in the activities completed, the milestone reached (<strong>🎯 Milestones</strong> on <em>My tasks</em> says what each one asks for) and the commit IDs → submit the same way.</p><p>Once it is in, the tab shows <strong>🔒 Locked</strong> for the other members: they can read it but not submit another one for that week. Only the member who submitted it can change it, by editing it (B7).</p>')}
+        ${step('B5', 'Submit your individual task — every student', '<p>On <em>My tasks</em>, choose the milestone, open the <strong>👤 My individual task</strong> tab, fill in what you did, your module, the commit IDs and hours → <strong>Submit my task on GitHub</strong>. GitHub opens with everything filled in: check it and click <strong>Create</strong>.</p>')}
+        ${step('B6', 'Group report — one member', '<p>Once per milestone for the whole group, by one member (usually the group leader): on <em>My tasks</em>, open the <strong>👥 Group report</strong> tab, fill in the activities completed (<strong>🎯 Milestones</strong> on <em>My tasks</em> says what each milestone asks for), any evidence and the commit IDs → submit the same way.</p><p>Once it is in, the tab shows <strong>🔒 Locked</strong> for the other members: they can read it but not submit another one for that milestone. Only the member who submitted it can change it, by editing it (B7).</p>')}
         ${step('B7', 'Check the bot’s reply', '<p>Within about 2 minutes a bot comments on your report: ✅ everything is fine, or ⚠️ with what to fix (for example, a commit ID that was not found).</p><p>To fix something, open your report on GitHub → <strong>•••</strong> (top right of your report) → <strong>Edit</strong> → correct it → <strong>Update comment</strong>. Don\'t submit a new report.</p>')}
-        ${step('B8', 'Read your teacher’s review', '<p>Your teacher marks the report <strong>Approved</strong> or <strong>Needs revision</strong> and adds remarks and marks. GitHub emails you. If it needs revision, edit your report as in B7.</p>')}
+        ${step('B8', 'Read your teacher’s review', '<p>Your teacher marks the report <strong>Approved</strong> or <strong>Needs revision</strong>, adds remarks and gives you a mark for the milestone. GitHub emails you. If it needs revision, edit your report as in B7.</p>')}
       </ol></section>
 
       <section class="card section" id="g-problems"><h2>Part C — Problems and fixes</h2>
@@ -1189,8 +1170,8 @@
           <tr><td>The bot says <strong>Commit not found</strong></td><td>The commit isn't pushed yet, the ID has a typo, or it is from another repository.</td><td>Run <code>git push</code>, check the ID with <code>git log --oneline</code>, then edit your report (B7).</td></tr>
           <tr><td><code>rejected … (fetch first)</code> when you run <code>git push</code></td><td>A teammate pushed before you.</td><td>Run <code>git pull</code>, then <code>git push</code> again.</td></tr>
           <tr><td>Your username isn't accepted on the first page</td><td>It isn't in your group's registration, or it is spelt differently.</td><td>Check the spelling on your GitHub profile and ask the coordinator to correct the registration.</td></tr>
-          <tr><td>You submitted the same week twice</td><td>For your individual task the latest one counts; the older one is marked <em>Superseded</em>.</td><td>Nothing to do — or ask your teacher to remove the extra one.</td></tr>
-          <tr><td>The <strong>Group report</strong> tab shows <strong>🔒 Locked</strong>, or the bot says the group report is <strong>not counted</strong></td><td>Another member of your group already submitted that week's group report.</td><td>Nothing to submit. If something in it must change, ask that member to edit it. If they can't, ask your teacher to remove it; then the week opens again.</td></tr>
+          <tr><td>You submitted the same milestone twice</td><td>For your individual task the latest one counts; the older one is marked <em>Superseded</em>.</td><td>Nothing to do — or ask your teacher to remove the extra one.</td></tr>
+          <tr><td>The <strong>Group report</strong> tab shows <strong>🔒 Locked</strong>, or the bot says the group report is <strong>not counted</strong></td><td>Another member of your group already submitted that milestone's group report.</td><td>Nothing to submit. If something in it must change, ask that member to edit it. If they can't, ask your teacher to remove it; then the milestone opens again.</td></tr>
         </tbody></table></div></section>
 
       <section class="card section" id="g-videos"><h2>Part D — Videos</h2>
@@ -1251,40 +1232,40 @@
     const ids = new Set(s.groups.map((g) => g.id));
     const pending = canonical(S.ds.reports).filter((r) => ids.has(r.groupId) && !r.review).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     const problems = (S.ds.markIssues || []).filter((x) => ids.has(x.groupId) || String(x.by).toLowerCase() === f.key);
-    // Week picker for "Submissions · week N": every week up to the current one, or the latest week anything was submitted for.
-    const subs = canonical(S.ds.reports).filter((r) => ids.has(r.groupId) && r.week >= 1 && r.week <= cfg().totalWeeks);
-    const upto = Math.min(cfg().totalWeeks, Math.max(1, S.ds.currentWeek, ...subs.map((r) => r.week)));
+    // Milestone picker for "Submissions": the milestones that have started, and any that already have submissions.
+    const subs = canonical(S.ds.reports).filter((r) => ids.has(r.groupId) && msOf(r.milestone));
     const expected = s.groups.length + s.groups.reduce((a, g) => a + g.members.length, 0);
-    const wk = Math.min(upto, S.filters.facWeek || Math.max(1, S.ds.currentWeek));
-    const weekOpts = Array.from({ length: upto }, (_, i) => upto - i)
-      .map((w) => `<option value="${w}" ${w === wk ? 'selected' : ''}>Week ${w} · ${subs.filter((r) => r.week === w).length} of ${expected} submitted</option>`).join('');
+    const listed = milestones().filter((ms) => startedMs().includes(ms) || subs.some((r) => r.milestone === ms.n));
+    const pick = (listed.find((ms) => ms.n === S.filters.facMs) || listed.find((ms) => ms.n === curMs()) || listed[0] || { n: 1 }).n;
+    const msOpts = [...listed].reverse()
+      .map((ms) => `<option value="${ms.n}" ${ms.n === pick ? 'selected' : ''}>${esc(msLabel(ms))} · ${subs.filter((r) => r.milestone === ms.n).length} of ${expected} submitted</option>`).join('');
     S.facGroups = s.groups;
     return `<div class="page-head"><div><div class="eyebrow"><a href="#/faculty">Faculty</a> / ${esc(f.name)}</div>
       <h1 style="display:flex;gap:12px;align-items:center">${avatar(f.name)} ${esc(f.name)}</h1>
       <p>${f.placeholder ? '<span class="chip warn">GitHub username not set in config.json — marks from this faculty cannot be accepted yet</span>' : `GitHub <strong>${esc(f.github)}</strong> · `}Assessing ${plural(s.groups.length, 'group')}, ${plural(s.students, 'student')}.</p></div>
       <div class="actions"><button class="btn" id="export-fac-marks">⬇ Marks CSV</button>${marksheetButtons(f.key)}</div></div>
-      <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+      <section class="kpis four">
         <div class="kpi"><div class="label">Groups / students</div><div class="value">${s.groups.length} / ${s.students}</div></div>
         <div class="kpi"><div class="label">Marks entered</div><div class="value">${s.mp.need ? pct(s.mp.have, s.mp.need) + '%' : '—'}</div><div class="sub">${s.mp.have} of ${s.mp.need} student marks so far</div></div>
         <div class="kpi"><div class="label">Submissions awaiting review</div><div class="value">${s.awaiting}</div></div>
         <div class="kpi"><div class="label">Marking problems</div><div class="value">${problems.length}</div><div class="sub">${problems.length ? 'see below' : 'none'}</div></div>
       </section>
       ${pending.length ? `<section class="card" style="border-top:4px solid var(--primary)"><div class="card-head"><h2>📥 Awaiting your review</h2><span class="muted small">${pending.length} · oldest first</span></div>
-        <p class="muted small" style="margin-top:-6px">Your to-do list, both kinds together: <span class="chip blue">👥 Group submission</span> the group's weekly report, one per group, sent by one member · <span class="chip">👤 Individual submission</span> one student's own weekly task.</p>
-        <div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Week</th><th>Type</th><th>Who · what they wrote</th><th>Received</th><th>Checks</th><th></th></tr></thead><tbody>${pending.slice(0, 10).map((r) => { const g = S.idx.groups.get(r.groupId); return `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td class="nowrap">Week ${esc(r.week)}</td><td class="nowrap">${kindChip(r)}</td>
-          <td><strong>${r.type === 'weekly' ? `Whole group, sent by ${esc(g ? memberName(g, r.author) : r.author)}` : esc(r.studentName || r.author)}</strong><div class="small muted">${esc(subPreview(r, 110))}</div></td><td class="nowrap">${rel(r.createdAt)}</td><td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
+        <p class="muted small" style="margin-top:-6px">Your to-do list, both kinds together: <span class="chip blue">👥 Group submission</span> the group's report for a milestone, one per group, sent by one member · <span class="chip">👤 Individual submission</span> one student's own task for a milestone.</p>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Milestone</th><th>Type</th><th>Who · what they wrote</th><th>Received</th><th>Checks</th><th></th></tr></thead><tbody>${pending.slice(0, 10).map((r) => { const g = S.idx.groups.get(r.groupId); return `<tr class="clickable" data-href="${reportHref(r)}"><td><span class="gid">${esc(r.groupId)}</span></td><td>${esc(msTitle(r.milestone))}</td><td class="nowrap">${kindChip(r)}</td>
+          <td><strong>${r.type === 'group' ? `Whole group, sent by ${esc(g ? memberName(g, r.author) : r.author)}` : esc(r.studentName || r.author)}</strong><div class="small muted">${esc(subPreview(r, 110))}</div></td><td class="nowrap">${rel(r.createdAt)}</td><td><div class="chips">${verChip(r)}${flagChips(r, ['commit-invalid', 'no-commits'])}</div></td>
           <td class="nowrap">${reviewButton(r)} ${removeButton(r)}</td></tr>`; }).join('')}</tbody></table></div>${pending.length > 10 ? `<p class="small" style="margin:8px 0 0">Showing the 10 oldest. <a href="#/review">See all ${pending.length} on the Review page →</a></p>` : ''}
         <p class="small muted" style="margin:8px 0 0">Click a row to read the submission in full and check its commits.</p></section>` : ''}
       ${problems.length ? `<section class="card"><div class="card-head"><h2>Marking problems</h2><span class="muted small">These marks or deadlines were not recorded — fix the comment on GitHub (edit it) and they will be picked up.</span></div>${markIssuesList(problems)}</section>` : ''}
       ${milestonesCard(s.groups, { mine: !!me() && me().login.toLowerCase() === String(f.github || '').toLowerCase() })}
-      <section class="card"><div class="card-head"><h2>Submissions · week <span id="fac-wk">${wk}</span></h2>
-        <div class="week-pick"><label for="fac-week" class="small muted"><strong>Week</strong></label><select id="fac-week">${weekOpts}</select></div></div>
-        <p class="muted small" style="margin-top:-6px">Everything each of your groups handed in for the chosen week, reviewed or not: first the group's <strong>👥 Group submission</strong>, then each student's <strong>👤 Individual submission</strong>. Click one to read it in full, see its commits and review it.</p>
-        <div id="fac-subs">${facultyWeekHtml(s.groups, wk)}</div></section>
+      <section class="card"><div class="card-head"><h2>Submissions · <span id="fac-ms-name">${esc(msTitle(pick))}</span></h2>
+        <div class="ms-pick"><label for="fac-ms" class="small muted"><strong>Milestone</strong></label><select id="fac-ms">${msOpts}</select></div></div>
+        <p class="muted small" style="margin-top:-6px">Everything each of your groups handed in for the chosen milestone, reviewed or not: first the group's <strong>👥 Group submission</strong>, then each student's <strong>👤 Individual submission</strong>. Click one to read it in full, see its commits and review it.</p>
+        <div id="fac-subs">${facultySubsHtml(s.groups, pick)}</div></section>
       ${s.groups.length ? deadlinesCard(s.groups) : ''}
       ${s.groups.map((g) => `<section class="card"><div class="card-head"><h2>📝 Marks · <a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span></a> ${esc(g.title)}</h2>
           <div class="actions">${canAssessGroup(g) ? enterMarksButton(g, 'btn primary sm') : ''}</div></div>
-          <p class="muted small" style="margin-top:-6px"><strong>Not a submission.</strong> This is where you give each student one mark per milestone (SLA factor), out of the marks under its name, after reading the group's and the student's submissions for those weeks. Marking for a milestone opens on its start date. Click a milestone to enter or change its marks. Total out of ${maxTotal()}${scaled() ? `, final scaled to ${finalOutOf()}` : ''}.</p>
+          <p class="muted small" style="margin-top:-6px"><strong>Not a submission.</strong> This is where you give each student one mark per milestone (SLA factor), out of the marks under its name, after reading the group's and the student's submissions for it. Marking for a milestone opens on its start date. Click a milestone to enter or change its marks. Total out of ${maxTotal()}${scaled() ? `, final scaled to ${finalOutOf()}` : ''}.</p>
           ${marksheet(g.members.map((m) => ({ member: m, group: g })), { editableGroup: canAssessGroup(g) ? g : null })}</section>`).join('') || `<div class="card empty"><h3>No assigned groups have registered yet</h3><p>Assigned group numbers: ${f.groups.map(esc).join(', ') || 'none'}</p></div>`}
       ${!f.placeholder ? `<section class="card"><div class="card-head"><h2>🔔 Email notifications</h2>
         <div class="actions"><a class="btn sm" href="https://github.com/settings/notifications" target="_blank" rel="noopener">Check my GitHub email settings ↗</a>
@@ -1293,7 +1274,7 @@
         <p class="small muted" style="margin:0">Not getting emails? In GitHub <em>Settings → Notifications</em>, make sure <em>Email</em> is ticked for “Participating, @mentions and custom”.</p></section>` : ''}`;
   }
 
-  const kindChip = (r) => (r.type === 'weekly' ? '<span class="chip blue">👥 Group submission</span>' : '<span class="chip">👤 Individual submission</span>');
+  const kindChip = (r) => (r.type === 'group' ? '<span class="chip blue">👥 Group submission</span>' : '<span class="chip">👤 Individual submission</span>');
 
   /** One line of what was written in a submission (activities or tasks completed), for lists. */
   function subPreview(r, n = 160) {
@@ -1301,137 +1282,137 @@
     return t.length > n ? `${t.slice(0, n - 1)}…` : t;
   }
 
-  /** What each group handed in for week w: the group report and every member's individual task. */
-  function facultyWeekHtml(groups, w) {
+  /** What each group handed in for milestone n: the group report and every member's individual task. */
+  function facultySubsHtml(groups, n) {
     if (!groups.length) return '<p class="muted">No assigned groups have registered yet.</p>';
-    const notIn = (g) => (Date.now() > dueMs(w, g.id) ? '<span class="chip bad">Not submitted</span>' : `<span class="chip">Not yet</span> <span class="muted small">due ${fmtDate(dueDate(w, g.id))}</span>`);
+    const notIn = (g) => (Date.now() > dueMs(n, g.id) ? '<span class="chip bad">Not submitted</span>' : `<span class="chip">Not yet</span> <span class="muted small">due ${fmtDate(dueDate(n, g.id))}</span>`);
     const row = (who, r, g) => `<tr><td>${who}</td>
-      <td>${r ? `<a href="${reportHref(r)}">${esc(subPreview(r) || 'Open the submission')}</a>${r.type === 'weekly' && r.milestone && !/^No /i.test(r.milestone) ? `<div class="small muted">Milestone: ${esc(r.milestone)}</div>` : ''}${r.type === 'individual' && (r.contribution || r.hours) ? `<div class="small muted">${[r.contribution ? `Module: ${esc(r.contribution)}` : '', r.hours ? `${esc(r.hours)} h` : ''].filter(Boolean).join(' · ')}</div>` : ''}` : notIn(g)}</td>
+      <td>${r ? `<a href="${reportHref(r)}">${esc(subPreview(r) || 'Open the submission')}</a>${r.type === 'group' && r.milestoneDetails ? `<div class="small muted">Evidence: ${esc(r.milestoneDetails.split('\n')[0].slice(0, 120))}</div>` : ''}${r.type === 'individual' && (r.contribution || r.hours) ? `<div class="small muted">${[r.contribution ? `Module: ${esc(r.contribution)}` : '', r.hours ? `${esc(r.hours)} h` : ''].filter(Boolean).join(' · ')}</div>` : ''}` : notIn(g)}</td>
       <td class="nowrap">${r ? `${fmtDate(r.createdAt)}${r.late ? ' <span class="chip warn">Late</span>' : ''}` : ''}</td>
       <td>${r ? `<div class="chips">${verChip(r)}${reviewChip(r)}</div>` : ''}</td>
       <td class="nowrap">${r ? reviewButton(r) : ''}</td></tr>`;
     return groups.map((g) => {
-      const gr = groupWeekly(g.id).get(w);
-      return `<div class="fac-week-group"><h3><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> ${esc(g.title)}</a></h3>
+      const gr = groupReports(g.id).get(n);
+      return `<div class="fac-sub-group"><h3><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> ${esc(g.title)}</a></h3>
         <div class="table-wrap"><table class="data"><thead><tr><th>Who</th><th>What they submitted</th><th>Submitted</th><th>Checks · review</th><th></th></tr></thead><tbody>
-        <tr class="subhead"><td colspan="5"><span class="chip blue">👥 Group submission</span> the group's weekly report: one per group, sent by one member for everyone</td></tr>
+        <tr class="subhead"><td colspan="5"><span class="chip blue">👥 Group submission</span> the group's report for this milestone: one per group, sent by one member for everyone</td></tr>
         ${row(`<strong>Whole group</strong>${gr ? `<div class="small muted">sent by ${esc(memberName(g, gr.author))}</div>` : ''}`, gr, g)}
-        <tr class="subhead"><td colspan="5"><span class="chip">👤 Individual submissions</span> each student's own weekly task: one per student</td></tr>
-        ${g.members.map((m) => row(`${esc(m.name)}<div class="small muted">${esc(m.roll || m.github || '')}</div>`, studentWeekly(m.github).get(w), g)).join('')}
+        <tr class="subhead"><td colspan="5"><span class="chip">👤 Individual submissions</span> each student's own task for this milestone: one per student</td></tr>
+        ${g.members.map((m) => row(`${esc(m.name)}<div class="small muted">${esc(m.roll || m.github || '')}</div>`, studentTasks(m.github).get(n), g)).join('')}
         </tbody></table></div></div>`;
     }).join('');
   }
 
   // -------------------------------------------------------- milestones ---
   /**
-   * "🎯 Milestones": the SLA milestones students work to — the same list they pick from in the weekly report —
-   * with what they should submit for each (config.json milestones[].description), dates and marks.
-   * Teachers (groups): how many of the groups reported each one achieved and how many students have its marks.
-   * A student (student: { key, group }): the weeks their group reported it achieved and their own mark.
+   * "🎯 Milestones": the SLA milestones, with what students should submit for each (config.json
+   * milestones[].description), dates and marks.
+   * Teachers (groups): how many group reports and individual tasks are in, and how many students have their mark.
+   * A student (student: { key, group, member }): their group's report, their own task and their mark.
    */
   function milestonesCard(groups, { mine = false, student: stu = null } = {}) {
     const list = milestones();
     if (!list.length) return '';
     const members = groups.flatMap((g) => g.members);
-    const cur = list.find((ms) => ms.start && msOpen(ms) && !msOver(ms));
     const whose = mine ? 'Your groups' : 'These groups';
     const stuProgress = (ms) => {
-      const wks = [...groupWeekly(stu.group.id).values()].filter((r) => r.milestone === ms.name).map((r) => r.week).sort((a, b) => a - b);
+      const sent = (r) => (r ? `<a href="${reportHref(r)}">✓ submitted ${fmtDate(r.createdAt)}</a>` : Date.now() > dueMs(ms.n, stu.group.id) ? '<strong>not submitted</strong>' : 'not submitted yet');
       const mk = studentMarks(stu.key).get(ms.n);
-      const rep = wks.length ? `Your group reported it achieved in week ${wks.join(', ')}` : 'Your group has not reported it achieved yet';
-      const mark = ms.max ? (mk ? ` · your mark <strong>${fmtNum(mk.value)} / ${ms.max}</strong>` : ' · not marked yet') : '';
-      return `<div class="small muted ms-prog">${rep}${mark}</div>`;
+      return `<div class="small muted ms-prog">Your task: ${sent(studentTasks(stu.member.github).get(ms.n))} · Group report: ${sent(groupReports(stu.group.id).get(ms.n))}${ms.max ? (mk ? ` · Your mark: <strong>${fmtNum(mk.value)} / ${ms.max}</strong>` : ' · Not marked yet') : ''}</div>`;
     };
     const items = list.map((ms) => {
-      const now = !!cur && cur.n === ms.n;
+      const now = runningMs().includes(ms);
+      const own = stu ? customDue(ms.n, stu.group.id) : null; // a deadline of the student's own group
       const state = !msOpen(ms) ? `<span class="chip">Starts ${fmtDate(ms.start)}</span>`
-        : now ? '<span class="chip blue">Now</span>'
-          : msOver(ms) ? `<span class="chip">Window over${stu ? '' : ' · marks still accepted'}</span>` : '';
+        : now ? '<span class="chip blue">Open now</span>'
+          : msOver(ms) ? `<span class="chip">Closed${stu ? '' : ' · marks still accepted'}</span>` : '';
       const d = ms.description || [];
       // Without a description teachers just see the dates and marks; the admin is told where to add it.
       const desc = d.length ? (d.length === 1 ? `<p>${esc(d[0])}</p>` : `<ul>${d.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`)
-        : role() === 'admin' ? '<p class="muted">Not added yet — click <a href="#" data-edit-milestones>✎ Edit descriptions</a>.</p>' : '';
-      const reported = groups.filter((g) => [...groupWeekly(g.id).values()].some((r) => r.milestone === ms.name)).length;
+        : role() === 'admin' ? '<p class="muted">Not added yet — click <a href="#" data-edit-milestones>✎ Edit milestones</a>.</p>' : '';
+      const reported = groups.filter((g) => groupReports(g.id).has(ms.n)).length;
+      const tasks = members.filter((m) => studentTasks(m.github).has(ms.n)).length;
       const marked = members.filter((m) => studentMarks(memberKey(m)).has(ms.n)).length;
       const progress = !msOpen(ms) ? '' : stu ? stuProgress(ms) : groups.length
-        ? `<div class="small muted ms-prog">${whose}: <strong>${reported} of ${groups.length}</strong> reported it achieved${ms.max ? ` · marks given to <strong>${marked} of ${members.length}</strong> students` : ''}</div>` : '';
+        ? `<div class="small muted ms-prog">${whose}: <strong>${reported} of ${groups.length}</strong> group reports · <strong>${tasks} of ${members.length}</strong> individual tasks${ms.max ? ` · marks given to <strong>${marked} of ${members.length}</strong> students` : ''}</div>` : '';
       return `<li class="ms-item${now ? ' now' : ''}"><div class="ms-num">M${ms.n}</div><div class="ms-body">
         <div class="ms-title"><strong>${esc(ms.name)}</strong>${ms.max ? ` <span class="chip">${ms.max} marks</span>` : ''} ${state}</div>
-        <div class="small muted">${[ms.start && ms.end ? `${fmtDate(ms.start)} – ${fmtDate(ms.end)}` : '', msWeeks(ms)].filter(Boolean).join(' · ')}</div>
-        ${msAssess(ms) ? `<div class="ms-assess${now ? ' now' : ''}">📝 Assessment on <strong>${fmtDate(msAssess(ms))}</strong>${now ? ` <span class="muted">· ${esc(whenText(msAssess(ms)))}</span>` : ''}</div>` : ''}
+        ${ms.start && ms.end ? `<div class="small muted">${fmtDate(ms.start)} – ${fmtDate(ms.end)}</div>` : ''}
+        ${msAssess(ms) ? `<div class="ms-assess${now ? ' now' : ''}">📝 Assessment on <strong>${fmtDate(msAssess(ms))}</strong>${now ? ` <span class="muted">· ${esc(whenText(msAssess(ms)))}</span>` : ''}</div>` : ''}${own && own.date !== ms.end ? ` <div class="ms-assess">📅 Your group's deadline: <strong>${fmtDate(own.date)}</strong></div>` : ''}
         ${desc ? `<div class="ms-what"><div class="ms-what-label">${stu ? 'What to submit' : 'What students should submit'}</div>${desc}</div>` : ''}${progress}</div></li>`;
     }).join('');
-    return `<section class="card" id="milestones"><div class="card-head"><h2>🎯 Milestones · ${stu ? 'what to submit' : 'what students should submit'}</h2><div class="actions"><span class="muted small">${plural(list.length, 'SLA milestone')}${maxTotal() ? ` · ${maxTotal()} marks in all` : ''}</span>${role() === 'admin' ? '<button class="btn sm" data-edit-milestones>✎ Edit descriptions</button>' : ''}</div></div>
+    return `<section class="card" id="milestones"><div class="card-head"><h2>🎯 Milestones · ${stu ? 'what to submit' : 'what students should submit'}</h2><div class="actions"><span class="muted small">${plural(list.length, 'SLA milestone')}${maxTotal() ? ` · ${maxTotal()} marks in all` : ''}</span>${role() === 'admin' ? '<button class="btn sm" data-edit-milestones>✎ Edit milestones</button>' : ''}</div></div>
       <p class="muted small" style="margin-top:-6px">${stu
-    ? `What your teacher expects for each milestone and when. In each weekly <strong>👥 Group report</strong>, choose the milestone your group achieved that week; ${esc(groupFacultyName(stu.group))} assesses each milestone on its <strong>📝 assessment date</strong> and gives each of you one mark for it (<strong>📝 My marks</strong> below).`
-    : 'The same milestones students see, with the same descriptions: they pick the one they achieved in each weekly report, and you assess each milestone on its <strong>📝 assessment date</strong>, giving each student one mark for it in <strong>📝 Marks</strong> below (marking opens on its start date).'}</p>
+    ? `What your teacher expects for each milestone and when. For each one, submit your <strong>👤 individual task</strong>, and your group its <strong>👥 group report</strong>, by the milestone's last date. ${esc(groupFacultyName(stu.group))} assesses it on that <strong>📝 assessment date</strong> and gives each of you one mark for it (<strong>📝 My marks</strong> below).`
+    : 'The same milestones students see, with the same descriptions. For each one, every group submits one group report and every student one individual task by its last date; you assess it on that <strong>📝 assessment date</strong>, giving each student one mark in <strong>📝 Marks</strong> below (marking opens on its start date).'}</p>
       <ol class="ms-list">${items}</ol></section>`;
   }
 
   // --------------------------------------------------------- deadlines ---
   /**
-   * "📅 Deadlines": each week's deadline (group report and individual tasks) for a set of groups, and a form
-   * to change it — a teacher for their own groups, an admin for any. Saved as "/deadline week N YYYY-MM-DD"
+   * "📅 Deadlines": each milestone's deadline (group report and individual tasks) for a set of groups, and a form
+   * to change it — a teacher for their own groups, an admin for any. Saved as "/deadline milestone N YYYY-MM-DD"
    * comments on the groups' registration issues; the bot applies them (scripts/lib/core.js resolveDeadlines).
    */
   function deadlinesCard(groups, { admin = false } = {}) {
     const editable = groups.filter(canAssessGroup);
     S.dlGroups = editable;
-    const cw = Math.max(1, Math.min(S.ds.currentWeek || 1, cfg().totalWeeks));
-    const rows = weeks().map((w) => {
+    const cur = curMs() || 1;
+    const rows = milestones().map((ms) => {
       const byDate = new Map();
-      for (const g of groups) { const d = customDue(w, g.id); if (d) { if (!byDate.has(d.date)) byDate.set(d.date, []); byDate.get(d.date).push(g.id); } }
+      for (const g of groups) { const d = customDue(ms.n, g.id); if (d) { if (!byDate.has(d.date)) byDate.set(d.date, []); byDate.get(d.date).push(g.id); } }
       const set = [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([d, ids]) => `<div><strong>${fmtDate(d)}</strong> <span class="muted small">${ids.length === groups.length && groups.length > 1 ? 'all groups' : ids.map(esc).join(', ')}</span></div>`).join('');
-      return `<tr class="${w === S.ds.currentWeek ? 'cur' : ''}"><td class="nowrap">Week ${w}${w === S.ds.currentWeek ? ' <span class="chip blue">now</span>' : ''}</td><td class="nowrap small">${fmtDate(weekRange(w).start)} – ${fmtDate(weekRange(w).end)}${weekIsSet(w) ? ' <span class="chip blue" title="Dates set by the admin in the week schedule">set</span>' : ''}</td>
-        <td class="nowrap">${fmtDate(defaultDue(w))}</td><td>${set || '<span class="muted">— default</span>'}</td></tr>`;
+      return `<tr class="${runningMs().includes(ms) ? 'cur' : ''}"><td>${esc(msLabel(ms))}${runningMs().includes(ms) ? ' <span class="chip blue">open now</span>' : ''}</td><td class="nowrap small">${fmtDate(ms.start)} – ${fmtDate(ms.end)}</td>
+        <td class="nowrap">${fmtDate(ms.end)}</td><td>${set || '<span class="muted">— last date</span>'}</td></tr>`;
     }).join('');
     const form = editable.length ? `<form id="dl-form" class="dl-form">
         <div class="form-row" style="margin:0">
-          <div class="field"><label for="dl-week">Week</label><select id="dl-week">${weeks().map((w) => `<option value="${w}" ${w === cw ? 'selected' : ''}>Week ${w} · ${fmtDate(weekRange(w).start)} – ${fmtDate(weekRange(w).end)}</option>`).join('')}</select></div>
+          <div class="field"><label for="dl-ms">Milestone</label><select id="dl-ms">${milestones().map((ms) => `<option value="${ms.n}" ${ms.n === cur ? 'selected' : ''}>${esc(msLabel(ms))} · ${esc(msDates(ms))}</option>`).join('')}</select></div>
           <div class="field"><label for="dl-date">Deadline — last day to submit</label><input type="date" id="dl-date" required></div>
         </div>
         <div class="field"><label>For groups</label><div class="dl-groups">${editable.map((g) => `<label class="chk" title="${esc(g.title)}"><input type="checkbox" value="${esc(g.id)}" checked> <span class="gid">${esc(g.id)}</span></label>`).join('')}
           ${editable.length > 1 ? '<span class="small"><a href="#" data-dl-all="1">All</a> · <a href="#" data-dl-all="0">None</a></span>' : ''}</div></div>
         <p class="small muted" id="dl-hint" style="margin:0 0 8px"></p>
-        <div class="actions"><button type="submit" class="btn primary" id="dl-go">Save deadline</button><button type="button" class="btn" id="dl-reset">Back to default</button></div>
+        <div class="actions"><button type="submit" class="btn primary" id="dl-go">Save deadline</button><button type="button" class="btn" id="dl-reset">Back to the last date</button></div>
       </form>` : '';
-    return `<section class="card" id="deadlines"><div class="card-head"><h2>📅 Deadlines</h2><div class="actions"><span class="muted small">${admin ? `all ${plural(groups.length, 'group')}` : `your ${plural(groups.length, 'group')}`}</span>${role() === 'admin' ? '<button class="btn sm" data-edit-weeks>🗓 Week schedule</button>' : ''}</div></div>
-      <p class="muted small" style="margin-top:-6px">The last day to submit each week's <strong>👥 group report</strong> and every student's <strong>👤 individual task</strong>. Students can't change it. By default it is ${grace() ? `the end of the week + ${plural(grace(), 'grace day')}, or the last day of a week whose dates ${role() === 'admin' ? 'you' : 'the admin'} set in the week schedule (marked <span class="chip blue">set</span>)` : `the last day of the week, or the deadline set with it; the weeks' dates come from the week schedule (<span class="chip blue">set</span> by ${role() === 'admin' ? 'you' : 'the admin'})`}; ${admin ? 'as admin you can set it for any group' : 'you can set it for your groups'}. Students see the new deadline on My tasks, and anything submitted after it is marked <strong>Late</strong>.</p>
+    return `<section class="card" id="deadlines"><div class="card-head"><h2>📅 Deadlines</h2><div class="actions"><span class="muted small">${admin ? `all ${plural(groups.length, 'group')}` : `your ${plural(groups.length, 'group')}`}</span>${role() === 'admin' ? '<button class="btn sm" data-edit-milestones>🗓 Change milestone dates</button>' : ''}</div></div>
+      <p class="muted small" style="margin-top:-6px">The last day to submit each milestone's <strong>👥 group report</strong> and every student's <strong>👤 individual task</strong>. Students can't change it. It is the milestone's last date, unless a different one is set here for a group: ${admin ? 'as admin you can set it for any group' : 'you can set it for your groups'}. Students see the new deadline on My tasks, and anything submitted after it is marked <strong>Late</strong>.</p>
       ${form}
-      <div class="table-wrap" style="margin-top:12px"><table class="data"><thead><tr><th>Week</th><th>Dates</th><th>Default deadline</th><th>Deadline set by teacher / admin</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+      <div class="table-wrap" style="margin-top:12px"><table class="data"><thead><tr><th>Milestone</th><th>Dates</th><th>Last date</th><th>Deadline set by teacher / admin</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
 
   function wireDeadlines() {
     const groups = S.dlGroups || [];
-    const wSel = $('#dl-week');
+    const msSel = $('#dl-ms');
+    const picked = () => msOf(Number(msSel.value));
     const dIn = $('#dl-date');
     const boxes = () => $$('#dl-form .dl-groups input');
     const chosen = () => boxes().filter((i) => i.checked).map((i) => S.idx.groups.get(i.value)).filter(Boolean);
     const hint = () => {
-      const w = Number(wSel.value);
+      const ms = picked();
       const gs = chosen();
       $('#dl-hint').innerHTML = gs.length
-        ? `Week ${w}: default deadline ${fmtDate(defaultDue(w))}. Saved as the comment <code>/deadline week ${w} ${esc(dIn.value || 'YYYY-MM-DD')}</code> on the registration issue of ${gs.map((g) => esc(g.id)).join(', ')}, as <strong>${esc(me().login)}</strong>${me().demo ? ' (demo — not saved)' : ''}. Group members following the issue get a GitHub email; the dashboard updates in about a minute.`
+        ? `${esc(msLabel(ms))}: last date ${fmtDate(ms.end)}. Saved as the comment <code>/deadline milestone ${ms.n} ${esc(dIn.value || 'YYYY-MM-DD')}</code> on the registration issue of ${gs.map((g) => esc(g.id)).join(', ')}, as <strong>${esc(me().login)}</strong>${me().demo ? ' (demo — not saved)' : ''}. Group members following the issue get a GitHub email; the dashboard updates in about a minute.`
         : 'Choose at least one group.';
     };
     const fill = () => {
-      const w = Number(wSel.value);
+      const ms = picked();
       const first = chosen()[0] || groups[0];
-      dIn.min = weekRange(w).start;
-      dIn.value = dueDate(w, first && first.id);
+      dIn.min = ms.start || '';
+      dIn.value = dueDate(ms.n, first && first.id) || '';
       hint();
     };
     const save = async (date) => {
-      const w = Number(wSel.value);
+      const ms = picked();
       const gs = chosen();
       if (!gs.length) { toast('Choose at least one group.'); return; }
       if (date !== null) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { dIn.focus(); toast('Choose the deadline date.'); return; }
-        if (date < weekRange(w).start) { dIn.focus(); toast(`The deadline can't be before week ${w} starts (${fmtDate(weekRange(w).start)}).`); return; }
+        if (ms.start && date < ms.start) { dIn.focus(); toast(`The deadline can't be before M${ms.n} starts (${fmtDate(ms.start)}).`); return; }
       }
       const body = date
-        ? `/deadline week ${w} ${date}\nWeek ${w} deadline: ${fmtDate(date)} — for the group report and every member's individual task.`
-        : `/deadline week ${w} reset\nWeek ${w} deadline is back to the default: ${fmtDate(defaultDue(w))}.`;
+        ? `/deadline milestone ${ms.n} ${date}\n${msLabel(ms)} — deadline: ${fmtDate(date)}, for the group report and every member's individual task.`
+        : `/deadline milestone ${ms.n} reset\n${msLabel(ms)} — deadline is back to the milestone's last date: ${fmtDate(ms.end)}.`;
       const go = $('#dl-go');
       go.disabled = true;
       $('#dl-reset').disabled = true;
@@ -1440,10 +1421,10 @@
         for (const g of gs) {
           go.textContent = `Saving ${done + 1} of ${gs.length}…`;
           await postComment(g.issue, body);
-          S.pendingDeadlines.set(`${g.id}|${w}`, date);
+          S.pendingDeadlines.set(`${g.id}|${ms.n}`, date);
           done++;
         }
-        toast(me().demo ? 'Demo mode — deadline shown locally only.' : `Week ${w} deadline saved for ${plural(done, 'group')} ✓ The dashboard updates in about a minute.`);
+        toast(me().demo ? 'Demo mode — deadline shown locally only.' : `M${ms.n} deadline saved for ${plural(done, 'group')} ✓ The dashboard updates in about a minute.`);
         const y = window.scrollY;
         route();
         window.scrollTo(0, y);
@@ -1455,7 +1436,7 @@
         $('#dl-reset').disabled = false;
       }
     };
-    wSel.onchange = fill;
+    msSel.onchange = fill;
     dIn.oninput = hint;
     boxes().forEach((i) => { i.onchange = hint; });
     $$('[data-dl-all]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); boxes().forEach((i) => { i.checked = a.dataset.dlAll === '1'; }); hint(); }; });
@@ -1464,13 +1445,13 @@
     fill();
   }
 
-  function wireFacWeek() {
-    const sel = $('#fac-week');
+  function wireFacSubs() {
+    const sel = $('#fac-ms');
     sel.onchange = () => {
-      const w = Number(sel.value);
-      S.filters.facWeek = w;
-      $('#fac-wk').textContent = w;
-      $('#fac-subs').innerHTML = facultyWeekHtml(S.facGroups || [], w);
+      const n = Number(sel.value);
+      S.filters.facMs = n;
+      $('#fac-ms-name').textContent = msTitle(n);
+      $('#fac-subs').innerHTML = facultySubsHtml(S.facGroups || [], n);
     };
   }
 
@@ -1549,17 +1530,16 @@
     const fill = () => {
       const ms = cur();
       $('#marks-sub').textContent = `${g.title} · assessing faculty: ${groupFacultyName(g)} · Milestone ${ms.n}: ${ms.name} · out of ${ms.max}`;
-      // The weeks of this milestone that have started, to show how much work each student handed in.
-      const wks = ms.from ? weeks().filter((w) => w >= ms.from && w <= Math.min(ms.to, S.ds.currentWeek)) : [];
-      const gDone = wks.filter((w) => groupWeekly(g.id).get(w)).length;
-      $('#marks-work').innerHTML = wks.length ? `Weeks ${ms.from}–${ms.to}${ms.to > S.ds.currentWeek ? ` (week ${S.ds.currentWeek} so far)` : ''}: group reports <strong>${gDone} of ${wks.length}</strong>. Read the submissions on the <a href="${groupHref(g.id)}" target="_blank">group page</a>.` : '';
+      // What was handed in for this milestone, next to the marks.
+      const rep = groupReports(g.id).get(ms.n);
+      $('#marks-work').innerHTML = `Group report: ${rep ? `<a href="${reportHref(rep)}" target="_blank">submitted ${fmtDate(rep.createdAt)}</a> ${reviewChip(rep)}` : '<span class="chip bad">not submitted</span>'} · all submissions are on the <a href="${groupHref(g.id)}" target="_blank">group page</a>.`;
       $('#marks-rows').innerHTML = g.members.map((m, i) => {
         const key = memberKey(m);
         const pk = `${key}|${ms.n}`;
         const have = S.pending.has(pk) ? { value: S.pending.get(pk) } : studentMarks(key).get(ms.n);
-        const done = wks.filter((w) => studentWeekly(m.github).get(w)).length;
+        const task = studentTasks(m.github).get(ms.n);
         return `<tr><td>${esc(m.roll || '—')}</td><td><strong>${esc(m.name)}</strong></td>
-          <td>${wks.length ? `<span class="chip ${done === wks.length ? 'ok' : done ? 'warn' : 'bad'}">${done} of ${wks.length} weeks</span>` : '<span class="muted">—</span>'}</td>
+          <td>${task ? `<a href="${reportHref(task)}" target="_blank">${task.late ? 'submitted late' : 'submitted'}</a> ${reviewChip(task)}` : '<span class="chip bad">not submitted</span>'}</td>
           <td class="num"><input type="number" min="0" max="${ms.max}" step="0.5" data-i="${i}" value="${have ? fmtNum(have.value) : ''}" aria-label="Marks for ${esc(m.name)}"> <span class="muted">/ ${ms.max}</span></td></tr>`;
       }).join('');
       $$('#marks-rows input').forEach((inp) => inp.addEventListener('input', preview));
@@ -1621,16 +1601,15 @@
     return `${reportButtons({ pdf: pdfFor((f) => f.kind === 'k6'), print: printHref('k6=1'), label: 'K-6' })}<button class="btn" data-k6x title="Excel file in the K-6 layout">⬇ K-6 Excel</button><button class="btn" data-upload-students>⬆ Upload student list</button>`;
   }
   function k6Note() {
-    const c = cfg();
     const sh = window.K6 ? window.K6.sheet(S.ds) : { rows: [], final: false, status: '' };
     const sl = S.ds.studentList;
     const order = sh.final ? 'sorted by <strong>exam seat no.</strong>' : 'sorted by roll no. (by exam seat no. once final)';
     const when = sh.final ? '<strong>Final.</strong>'
-      : `<strong>${esc(sh.status)}.</strong> It becomes final when week ${c.totalWeeks} has closed (${fmtDate(dueDate(c.totalWeeks))}) and every student has an enrolment and exam seat no.`;
+      : `<strong>${esc(sh.status)}.</strong> It becomes final when the last milestone has closed (${fmtDate(lastDate())}) and every student has an enrolment and exam seat no.`;
     const chip = (n, text, list) => (n ? ` <span class="chip warn" title="${esc(list.join(', '))}">${plural(n, 'student')} ${text}</span>` : '');
     const list = sl ? `Student list: ${plural(sl.rows, 'student')} uploaded.${chip((sl.unmatched || []).length, 'not in any group', sl.unmatched || [])}${chip((sl.notListed || []).length, 'registered but not in the list', (sl.notListed || []).map((x) => `${x.roll || x.name} (${x.group})`))}${chip((sl.incomplete || []).length, 'without enrolment / seat no.', sl.incomplete || [])}`
       : '<span class="chip warn">No student list uploaded yet</span> — enrolment and seat numbers are blank, and the registered group members are listed.';
-    return `${plural(sh.rows.length, 'student')} in one sheet, ${order}: ✓ and week for each SLA activity the student's group reported, and the final marks out of ${finalOutOf()}. ${when}<br>${list}`;
+    return `${plural(sh.rows.length, 'student')} in one sheet, ${order}: the student's marks for each SLA activity (milestone), and the final marks out of ${finalOutOf()}. ${when}<br>${list}`;
   }
   const k6Card = () => `<section class="card" style="margin-bottom:14px"><div class="card-head"><h2>📋 Format K-6 (SLA) — whole class</h2><div class="actions">${k6Buttons()}</div></div>
     <p class="small muted" style="margin:0">${k6Note()}</p></section>`;
@@ -1712,124 +1691,58 @@
       </tbody></table></div>`;
   }
   /**
-   * Admin sets the week-by-week schedule: each week's first and last day, for every group. A week whose dates
-   * are set is due on its last day, unless its deadline is changed too; the following weeks follow on automatically. Saved in config.json as
-   * "weekSchedule" (web/schedule.js has the rule).
+   * Admin edits the milestones: first and last date (its deadline and assessment date) and what students should
+   * submit. Saved in config.json (milestones[].startDate, endDate, description).
    */
-  function openWeekEditor() {
-    if (role() !== 'admin') { toast('Only the admin can change the week schedule.'); return; }
-    if (!window.ConfigEdit || !window.Schedule) { toast('Please reload the page and try again.'); return; }
-    const dlg = $('#wk-dialog');
-    const go = $('#wk-go');
-    const c = cfg();
-    const original = window.Schedule.weeks(c).filter((x) => x.set).map((x) => ({ week: x.week, start: x.start, end: x.end, ...(x.due !== x.end ? { due: x.due } : {}) }));
-    const set = new Map(original.map(({ week, ...v }) => [week, v]));
-    // "due" is kept only when it differs from the week's last day.
-    const list = () => [...set.entries()].sort(([a], [b]) => a - b).map(([week, v]) => ({ week, start: v.start, end: v.end, ...(v.due && v.due !== v.end ? { due: v.due } : {}) }));
-    $('#wk-table').innerHTML = `<thead><tr><th>Week</th><th>First day</th><th>Last day</th><th>Deadline</th><th></th></tr></thead><tbody>${weeks().map((w) => `<tr data-w="${w}">
-        <td class="nowrap"><strong>Week ${w}</strong>${w === S.ds.currentWeek ? ' <span class="chip blue">now</span>' : ''}</td>
-        <td><input type="date" class="wk-from" aria-label="Week ${w} first day"></td><td><input type="date" class="wk-to" aria-label="Week ${w} last day"></td>
-        <td class="nowrap small"><input type="date" class="wk-by" aria-label="Week ${w} deadline"> <span class="muted wk-due"></span></td><td class="nowrap wk-state"></td></tr>`).join('')}</tbody>`;
-    const refresh = () => {
-      const all = window.Schedule.weeks({ ...c, weekSchedule: list() });
-      for (const tr of $$('#wk-table tbody tr')) {
-        const w = Number(tr.dataset.w);
-        const x = all[w - 1];
-        const mine = set.get(w);
-        const from = tr.querySelector('.wk-from');
-        const to = tr.querySelector('.wk-to');
-        if (document.activeElement !== from) from.value = mine ? mine.start || '' : x.start || '';
-        if (document.activeElement !== to) to.value = mine ? mine.end || '' : x.end || '';
-        const by = tr.querySelector('.wk-by');
-        if (document.activeElement !== by) by.value = (mine ? mine.due || mine.end : x.due) || '';
-        tr.classList.toggle('wk-set', !!mine);
-        const extra = x.due && x.end ? Math.round((Date.parse(x.due) - Date.parse(x.end)) / DAY) : 0;
-        tr.querySelector('.wk-due').textContent = !x.due ? '' : extra === 0 ? 'last day' : `${extra > 0 ? '+' : '−'}${plural(Math.abs(extra), 'day')}`;
-        tr.querySelector('.wk-state').innerHTML = mine ? '<span class="chip blue">set</span> <button type="button" class="btn sm" data-wk-auto title="Back to automatic dates">↺</button>' : '<span class="muted small">auto</span>';
-      }
-      const problems = window.Schedule.validate(c, list());
-      $('#wk-problems').innerHTML = problems.length ? `<div class="callout warn small">${problems.map((p) => `<div>⚠ ${esc(p)}</div>`).join('')}</div>` : '';
-      go.disabled = problems.length > 0;
-    };
-    $('#wk-table').onchange = (e) => {
-      const tr = e.target.closest('tr[data-w]');
-      if (!tr) return;
-      const w = Number(tr.dataset.w);
-      const end = tr.querySelector('.wk-to').value;
-      // The deadline follows the last day until it is changed itself.
-      const due = e.target.classList.contains('wk-by') ? e.target.value : (set.get(w) || {}).due;
-      set.set(w, { start: tr.querySelector('.wk-from').value, end, ...(due && due !== end ? { due } : {}) });
-      refresh();
-    };
-    $('#wk-table').onclick = (e) => {
-      const b = e.target.closest('[data-wk-auto]');
-      if (!b) return;
-      set.delete(Number(b.closest('tr[data-w]').dataset.w));
-      refresh();
-    };
-    $('#wk-cancel').onclick = () => dlg.close();
-    $('#wk-form').onsubmit = async (e) => {
-      e.preventDefault();
-      const next = list();
-      if (window.Schedule.validate(c, next).length) return;
-      if (JSON.stringify(next) === JSON.stringify(original)) { dlg.close(); toast('No changes.'); return; }
-      const changed = [...new Set([...next, ...original].map((x) => x.week))].filter((w) => JSON.stringify(next.find((x) => x.week === w)) !== JSON.stringify(original.find((x) => x.week === w))).sort((a, b) => a - b);
-      go.disabled = true;
-      go.textContent = 'Saving…';
-      try {
-        if (!me().demo) await saveRepoFile('config.json', (cur) => window.ConfigEdit.setWeekSchedule(cur, next), `Update the week schedule (week ${changed.join(', ')})`);
-        // Show it right away; the next data.json (after the sync) has the same weeks and re-checks lateness.
-        c.weekSchedule = next;
-        S.schedVer = (S.schedVer || 0) + 1;
-        S.ds.weeks = window.Schedule.weeks(c);
-        S.ds.currentWeek = window.Schedule.current(c);
-        toast(me().demo ? 'Demo mode — shown on this page only, nothing is saved.' : 'Week schedule saved ✓ Everyone sees it in about 3 minutes.');
-        if (!me().demo) watchForUpdate();
-        dlg.close();
-        const y = window.scrollY;
-        route();
-        window.scrollTo(0, y);
-      } catch (ex) { toast(ex.message); } finally { go.textContent = 'Save schedule'; go.disabled = false; }
-    };
-    refresh();
-    dlg.showModal();
-  }
-
-  /** Admin edits what students should submit for each milestone; saved in config.json (milestones[].description). */
   function openMilestoneEditor() {
-    if (role() !== 'admin') { toast('Only the admin can edit the milestone descriptions.'); return; }
-    if (!window.ConfigEdit) { toast('Please reload the page and try again.'); return; }
+    if (role() !== 'admin') { toast('Only the admin can edit the milestones.'); return; }
     const dlg = $('#ms-dialog');
     const go = $('#ms-go');
     const list = milestones();
-    $('#ms-fields').innerHTML = list.map((ms) => `<div class="field" style="margin:0">
-        <label for="ms-d-${ms.n}">M${ms.n} · ${esc(ms.name)} <span class="muted" style="font-weight:500">${[ms.max ? `${ms.max} marks` : '', ms.start && ms.end ? `${fmtDate(ms.start)} – ${fmtDate(ms.end)}` : ''].filter(Boolean).join(' · ')}</span></label>
-        <textarea id="ms-d-${ms.n}" rows="4" placeholder="One point per line">${esc((ms.description || []).join('\n'))}</textarea></div>`).join('');
+    // Groups whose teacher (or the admin) set a deadline of their own keep it, whatever the dates here.
+    const own = (n) => S.ds.groups.filter((g) => customDue(n, g.id));
+    $('#ms-fields').innerHTML = list.map((ms) => {
+      const o = own(ms.n);
+      return `<fieldset class="ms-edit"><legend>M${ms.n} · ${esc(ms.name)}${ms.max ? ` <span class="muted">${ms.max} marks</span>` : ''}</legend>
+        <div class="form-row" style="margin:0"><div class="field"><label for="ms-s-${ms.n}">First date</label><input type="date" id="ms-s-${ms.n}" value="${esc(ms.start || '')}"></div>
+          <div class="field"><label for="ms-e-${ms.n}">Last date — deadline and assessment</label><input type="date" id="ms-e-${ms.n}" value="${esc(ms.end || '')}"></div></div>
+        ${o.length ? `<p class="muted small" style="margin:0">${o.length === S.ds.groups.length ? 'All groups' : o.map((g) => esc(g.id)).join(', ')} ${o.length === 1 ? 'has' : 'have'} a deadline set in 📅 Deadlines (${[...new Set(o.map((g) => fmtDate(dueDate(ms.n, g.id))))].join(', ')}), which stays the same when you change the last date here. Change it for ${o.length === 1 ? 'that group' : 'those groups'} in 📅 Deadlines.</p>` : ''}
+        <div class="field" style="margin:0"><label for="ms-d-${ms.n}">What students should submit</label><textarea id="ms-d-${ms.n}" rows="4" placeholder="One point per line">${esc((ms.description || []).join('\n'))}</textarea></div></fieldset>`;
+    }).join('');
+    const read = () => list.map((ms) => ({ n: ms.n, name: ms.name, start: $(`#ms-s-${ms.n}`).value, end: $(`#ms-e-${ms.n}`).value, description: window.Schedule.descriptionLines($(`#ms-d-${ms.n}`).value) }));
+    const check = () => {
+      const next = read();
+      const problems = window.Schedule.validate(next);
+      const shared = problems.length ? [] : next.slice(1).filter((x, i) => x.start <= next[i].end).map((x) => `M${x.n} starts before M${x.n - 1} ends: both are open from ${fmtDate(x.start)} to ${fmtDate(next[x.n - 2].end)}.`);
+      $('#ms-problems').innerHTML = problems.length ? `<div class="callout warn small">${problems.map((p) => `<div>⚠ ${esc(p)}</div>`).join('')}</div>`
+        : shared.length ? `<p class="muted small" style="margin:0">${shared.map(esc).join(' ')}</p>` : '';
+      go.disabled = problems.length > 0;
+    };
+    $('#ms-fields').oninput = check;
     $('#ms-cancel').onclick = () => dlg.close();
     $('#ms-form').onsubmit = async (e) => {
       e.preventDefault();
-      const next = list.map((ms) => ({ name: ms.name, description: window.ConfigEdit.descriptionLines($(`#ms-d-${ms.n}`).value) }));
-      const changed = next.filter((x, i) => JSON.stringify(x.description) !== JSON.stringify(list[i].description || []));
+      const next = read();
+      if (window.Schedule.validate(next).length) return;
+      const changed = next.filter((x, i) => x.start !== list[i].start || x.end !== list[i].end || JSON.stringify(x.description) !== JSON.stringify(list[i].description || []));
       if (!changed.length) { dlg.close(); toast('No changes.'); return; }
       go.disabled = true;
       go.textContent = 'Saving…';
       try {
-        if (!me().demo) {
-          await saveRepoFile('config.json', (cur) => window.ConfigEdit.setMilestoneDescriptions(cur, next),
-            `Update the milestone descriptions (${changed.map((x) => `M${list[next.indexOf(x)].n}`).join(', ')})`);
-        }
-        // Show them right away; the next data.json (after the sync) carries the same text.
-        const apply = (arr) => (arr || []).forEach((ms, i) => { if (ms && typeof ms === 'object' && next[i]) ms.description = next[i].description; });
-        apply(S.ds.milestones);
-        apply(cfg().milestones);
-        toast(me().demo ? 'Demo mode — shown on this page only, nothing is saved.' : 'Milestone descriptions saved ✓ Teachers and students see them in about 3 minutes.');
+        if (!me().demo) await saveRepoFile('config.json', (cur) => window.ConfigEdit.setMilestones(cur, next), `Update the milestones (${changed.map((x) => `M${x.n}`).join(', ')})`);
+        // Show it right away; the next data.json (after the sync) has the same and re-checks lateness.
+        const c = cfg();
+        c.milestones = c.milestones.map((m, i) => ({ ...(typeof m === 'string' ? { name: m } : m), startDate: next[i].start, endDate: next[i].end, description: next[i].description }));
+        S.ds.milestones = window.Schedule.milestones(c);
+        toast(me().demo ? 'Demo mode — shown on this page only, nothing is saved.' : 'Milestones saved ✓ Teachers and students see them in about 3 minutes.');
         if (!me().demo) watchForUpdate();
         dlg.close();
         const y = window.scrollY;
         route();
         window.scrollTo(0, y);
-      } catch (ex) { toast(ex.message); } finally { go.disabled = false; go.textContent = 'Save descriptions'; }
+      } catch (ex) { toast(ex.message); } finally { go.disabled = false; go.textContent = 'Save milestones'; }
     };
+    check();
     dlg.showModal();
   }
 
@@ -1867,11 +1780,10 @@
     const pr = S.ds.pdfReports;
     const inScopeG = (g) => inScope(g.id);
     const c = cfg();
-    const finalDue = fmtDate(dueDate(c.totalWeeks));
     const status = !pr
       ? `<div class="callout warn">No PDF files have been generated yet. They are created automatically every night (00:00 IST). Meanwhile, use <strong>🖨 Print</strong> and choose <em>Save as PDF</em>.</div>`
-      : `<div class="callout ${pr.final ? '' : 'warn'}"><strong>${pr.final ? 'Final reports' : (pr.week ? `Provisional reports — up to week ${esc(pr.week)}` : 'Provisional reports — semester not started yet')}</strong> · generated ${fmtDateTime(pr.generatedAt)}.
-          ${pr.final ? 'The semester is complete; these are the end-of-semester reports.' : `Reports are regenerated every night. The <strong>final</strong> reports are produced automatically after week ${c.totalWeeks} closes (${finalDue}).`}
+      : `<div class="callout ${pr.final ? '' : 'warn'}"><strong>${pr.final ? 'Final reports' : (pr.milestone ? `Provisional reports — up to M${esc(pr.milestone)}` : 'Provisional reports')}</strong> · generated ${fmtDateTime(pr.generatedAt)}.
+          ${pr.final ? 'The semester is complete; these are the end-of-semester reports.' : `Reports are regenerated every night. The <strong>final</strong> reports are produced automatically after the last milestone closes (${fmtDate(lastDate())}).`}
           ${role() === 'admin' ? `<a href="${esc(pr.releaseUrl)}" target="_blank" rel="noopener">All files on GitHub ↗</a>` : ''}</div>`;
     const pdfLink = (f) => (f && safeUrl(f.url) ? `<a href="${esc(f.url)}">📄 PDF</a> <span class="muted small">${Math.round(f.size / 1024)} KB</span>` : '<span class="muted">—</span>');
     const facSheet = (f) => [`Marksheet — ${esc(f.name)}`, pdfFor((x) => x.kind === 'faculty-marksheet' && x.faculty === f.key), printHref('marksheet=1&faculty=' + encodeURIComponent(f.key))];
@@ -1883,13 +1795,13 @@
       ...S.idx.faculty.filter((f) => groupsOfFaculty(f).length).map(facSheet),
     ] : role() === 'faculty' && myFaculty() ? [facSheet(myFaculty())] : [];
     return `<div class="page-head"><div><div class="eyebrow">End of semester</div><h1>Progress reports</h1>
-      <p>Complete progress reports of every group and student in the department format — weekly activities, milestones, Git commit IDs, faculty remarks, marks and signature blocks.</p></div>
+      <p>Complete progress reports of every group and student in the department format — activities for each milestone, Git commit IDs, faculty remarks, marks and signature blocks.</p></div>
       ${me() && isCoordinator() && !DEMO ? `<div class="actions"><a class="btn" href="${esc(S.ds.repoUrl)}/actions/workflows/sync-and-deploy.yml" target="_blank" rel="noopener" title="Open the workflow and click 'Run workflow'">⟳ Regenerate PDFs now ↗</a></div>` : ''}</div>
       ${status}
       <section class="card section" ${combined.length ? '' : 'hidden'}><div class="card-head"><h2>${role() === 'admin' ? 'Combined reports' : 'My marksheet'}</h2></div><div class="table-wrap"><table class="data"><tbody>
         ${combined.map(([t, f, p, k6]) => `<tr><td><strong>${t}</strong></td><td>${pdfLink(f)}</td><td><a href="${p}" target="_blank" rel="noopener">🖨 Print view</a></td><td>${k6 ? '<a href="#" data-k6x>⬇ Excel</a>' : ''}</td></tr>`).join('')}
       </tbody></table></div></section>
-      <section class="card"><div class="card-head"><h2>Group reports</h2><span class="muted small">Each includes the weekly group report, every member's individual progress, the marks table and milestones.</span></div>
+      <section class="card"><div class="card-head"><h2>Group reports</h2><span class="muted small">Each includes the group's report for every milestone, each member's individual progress and the marks table.</span></div>
         <div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Project</th><th>Faculty</th><th>PDF</th><th>Print</th></tr></thead><tbody>
         ${groupsByFaculty().filter(inScopeG).map((g) => `<tr><td><a class="gid" href="${groupHref(g.id)}">${esc(g.id)}</a></td><td>${esc(g.title)}</td><td>${esc(groupFacultyName(g))}</td>
           <td>${pdfLink(pdfFor((f) => f.kind === 'group' && f.group === g.id))}</td><td><a href="${printHref('group=' + encodeURIComponent(g.id))}" target="_blank" rel="noopener">🖨 Print view</a></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No groups registered yet.</td></tr>'}
@@ -1907,18 +1819,18 @@
     const groups = S.ds.groups;
     return `<section class="login-hero"><div class="eyebrow">${esc(c.institute)}</div>
         <h1>${esc(c.courseName)} Progress Tracker</h1>
-        <p>Semester ${esc(c.semester)} · Academic Year ${esc(c.academicYear)} · ${fmtDate(c.semesterStart)} – ${fmtDate(c.semesterEnd || weekRange(c.totalWeeks).end)}</p></section>
+        <p>Semester ${esc(c.semester)} · Academic Year ${esc(c.academicYear)} · ${fmtDate(c.semesterStart)} – ${fmtDate(c.semesterEnd)}</p></section>
       <div class="login-grid">
         <section class="card login-card"><div class="login-ico" aria-hidden="true">🛡️</div><h2>Admin</h2>
           <p class="muted">Project coordinator / Head of Department — faculty and group allocation, all reports, marksheets and PDFs.</p>
           <button class="btn primary" data-signin="admin">Admin sign in</button>
           <p class="small muted">Sign in with your GitHub account.</p></section>
         <section class="card login-card"><div class="login-ico" aria-hidden="true">👩‍🏫</div><h2>Faculty</h2>
-          <p class="muted">Review the weekly submissions of your assigned groups — approve, request revision, add remarks and marks.</p>
+          <p class="muted">Review what your assigned groups submit for each milestone — approve, request revision, add remarks and marks.</p>
           <button class="btn primary" data-signin="faculty">Faculty sign in</button>
           <p class="small muted">Sign in with your GitHub account.</p></section>
         <section class="card login-card group"><div class="login-ico" aria-hidden="true">🧑‍🤝‍🧑</div><h2>Group</h2>
-          <p class="muted">Students: submit this week's task with your GitHub username.</p>
+          <p class="muted">Students: submit your milestone tasks with your GitHub username.</p>
           <form id="group-login" class="login-form" autocomplete="on">
             <label for="gl-group">Group number</label>
             <select id="gl-group" required><option value="">— Select your group —</option>${groups.map((g) => `<option value="${esc(g.id)}">${esc(g.id)} — ${esc(g.title.length > 42 ? g.title.slice(0, 41) + '…' : g.title)}</option>`).join('')}</select>
@@ -1966,71 +1878,72 @@
   }
 
   // ---------------------------------------------------------- my tasks --
-  const myWeekDefault = () => Math.max(1, Math.min(S.ds.currentWeek || 1, cfg().totalWeeks));
-
   const memberName = (g, login) => { const x = g.members.find((y) => y.github && y.github.toLowerCase() === String(login).toLowerCase()); return x ? x.name : String(login); };
 
-  /** My tasks: one week picker, then two separate tabs — the student's own individual task and the group report. */
+  /** My tasks: one milestone picker, then two separate tabs — the student's own individual task and the group report. */
   function viewMe(sub) {
     const st = student();
     const { group: g, member: m } = st;
     const c = cfg();
     const myLogin = m.github.toLowerCase();
-    const mine = studentWeekly(m.github);
-    const grp = groupWeekly(g.id);
-    const pd = pastDueWeeks(g.id);
+    const mine = studentTasks(m.github);
+    const grp = groupReports(g.id);
+    const pd = pastDue(g.id);
     const t = marksTotal(st.key);
     const reviewed = [...mine.values()];
     const approved = reviewed.filter((r) => r.review && r.review.status === 'approved').length;
     // Revisions this student must make: their own tasks, and group reports they submitted (only the submitter can edit one).
     const revise = [...reviewed, ...[...grp.values()].filter((r) => r.author.toLowerCase() === myLogin)]
-      .filter((r) => r.review && r.review.status === 'revise').sort((a, b) => a.week - b.week);
-    const missing = pd.filter((w) => !mine.get(w));
-    const gMissing = pd.filter((w) => !grp.get(w));
-    const cw = myWeekDefault();
-    const lastWeek = Math.max(cw, ...mine.keys(), ...grp.keys());
-    const weekOpts = weeks().filter((w) => w <= Math.max(cw, 1)).reverse();
+      .filter((r) => r.review && r.review.status === 'revise').sort((a, b) => a.milestone - b.milestone);
+    const missing = pd.filter((n) => !mine.get(n));
+    const gMissing = pd.filter((n) => !grp.get(n));
+    const cur = msOf(curMs());
+    // The picker opens on the current milestone, or on the next one already open once both parts of it are in.
+    const open = startedMs();
+    const pick = open.find((ms) => ms.n >= (cur ? cur.n : 1) && !(mine.get(ms.n) && grp.get(ms.n))) || cur || open[0];
+    const listed = milestones().filter((ms) => open.includes(ms) || mine.get(ms.n) || grp.get(ms.n));
+    const cards = [...milestones()].reverse().filter((ms) => listed.includes(ms));
+    const notIn = (ms) => (Date.now() > dueMs(ms.n, g.id) ? '<span class="chip bad">Not submitted</span>' : `<span class="muted">Due ${fmtDate(dueDate(ms.n, g.id))}</span>`);
     const groupTab = sub === 'group';
     const red = (s) => `<span style="color:var(--critical-text)">${s}</span>`;
     return `<div class="page-head"><div><div class="eyebrow">My tasks</div><h1>Welcome, ${esc(m.name)}</h1>
         <p><a href="${groupHref(g.id)}"><span class="gid">${esc(g.id)}</span> ${esc(g.title)}</a> · Roll no. ${esc(m.roll || '—')} · GitHub <strong>${esc(m.github)}</strong> · Teacher: ${esc(groupFacultyName(g))}</p></div>
         <div class="actions"><a class="btn" href="#/guide">📗 Student guide</a>${reportButtons({ pdf: pdfFor((f) => f.kind === 'student' && f.student === st.key), print: printHref('student=' + encodeURIComponent(st.key)), label: 'my report' })}</div></div>
-      <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-        <div class="kpi"><div class="label">${S.ds.currentWeek ? 'Current week' : 'Semester starts'}</div><div class="value">${S.ds.currentWeek ? `Week ${S.ds.currentWeek}` : fmtDate(c.semesterStart)}</div><div class="sub">${S.ds.currentWeek ? `due ${fmtDate(dueDate(S.ds.currentWeek, g.id))}${customDue(S.ds.currentWeek, g.id) ? ' · set by your teacher' : ''}` : `${c.totalWeeks} weeks`}</div></div>
+      <section class="kpis four">
+        <div class="kpi"><div class="label">${cur ? 'Current milestone' : 'Semester starts'}</div><div class="value">${cur ? `M${cur.n}<span class="muted" style="font-size:1rem;font-weight:500"> of ${milestones().length}</span>` : fmtDate(c.semesterStart)}</div><div class="sub">${cur ? `${esc(cur.short)} · due ${fmtDate(dueDate(cur.n, g.id))}${dueDate(cur.n, g.id) !== cur.end ? ' (set by your teacher)' : ''}` : plural(milestones().length, 'milestone')}</div></div>
         <div class="kpi"><div class="label">My individual tasks</div><div class="value">${mine.size}</div><div class="sub">${missing.length ? red(`${missing.length} missing`) : 'none missing'} · ${approved} approved</div></div>
         <div class="kpi"><div class="label">Group reports</div><div class="value">${grp.size}</div><div class="sub">${gMissing.length ? red(`${gMissing.length} missing`) : 'none missing'}</div></div>
         <div class="kpi"><div class="label">My marks</div><div class="value">${fmtNum(t.final)}<span class="muted" style="font-size:1rem;font-weight:500"> / ${finalOutOf()}</span></div><div class="sub">${t.count} of ${markMilestones().length} milestones marked</div></div>
       </section>
-      ${revise.length ? `<div class="callout warn" style="margin-bottom:16px"><strong>Your teacher asked for a revision:</strong>${revise.map((r) => `<div style="margin-top:6px">Week ${esc(r.week)} ${r.type === 'weekly' ? 'group report' : 'task'} — ${esc((r.remarks.slice(-1)[0] || {}).text || 'see remarks')} ${safeUrl(r.url) ? `· <a href="${esc(r.url)}" target="_blank" rel="noopener">Edit on GitHub ↗</a>` : ''}</div>`).join('')}<div class="small muted" style="margin-top:6px">Open the issue, click <em>⋯ → Edit</em>, update it and save. Your teacher reviews it again.</div></div>` : ''}
-      <div class="card me-weekbar no-print"><div class="week-pick"><label for="me-week"><strong>Week</strong></label><select id="me-week">${weekOpts.map((w) => `<option value="${w}" ${w === cw ? 'selected' : ''}>Week ${w} · ${fmtDate(weekRange(w).start)} – ${fmtDate(weekRange(w).end)}${mine.get(w) ? ' · task ✓' : ''}${grp.get(w) ? ' · group ✓' : ''}</option>`).join('')}</select></div>
-        <span class="muted small">Your individual task and the group report are two separate submissions. Choose the week, then open each tab.</span></div>
+      ${revise.length ? `<div class="callout warn" style="margin-bottom:16px"><strong>Your teacher asked for a revision:</strong>${revise.map((r) => `<div style="margin-top:6px">${esc(msTitle(r.milestone))} ${r.type === 'group' ? 'group report' : 'task'} — ${esc((r.remarks.slice(-1)[0] || {}).text || 'see remarks')} ${safeUrl(r.url) ? `· <a href="${esc(r.url)}" target="_blank" rel="noopener">Edit on GitHub ↗</a>` : ''}</div>`).join('')}<div class="small muted" style="margin-top:6px">Open the issue, click <em>⋯ → Edit</em>, update it and save. Your teacher reviews it again.</div></div>` : ''}
+      <div class="card me-msbar no-print"><div class="ms-pick"><label for="me-ms"><strong>Milestone</strong></label><select id="me-ms">${listed.map((ms) => `<option value="${ms.n}" ${ms === pick ? 'selected' : ''}>${esc(msLabel(ms))} · ${esc(msDates(ms))}${mine.get(ms.n) ? ' · task ✓' : ''}${grp.get(ms.n) ? ' · group ✓' : ''}</option>`).join('')}</select></div>
+        <span class="muted small">For each milestone: your own individual task, and one group report. Choose the milestone, then open each tab.</span></div>
       <div class="tabs no-print" role="tablist">
         <button type="button" role="tab" data-tab="indiv" class="${groupTab ? '' : 'active'}">👤 My individual task <span class="count" id="tab-indiv-st"></span></button>
         <button type="button" role="tab" data-tab="group" class="${groupTab ? 'active' : ''}">👥 Group report <span class="count" id="tab-group-st"></span></button>
       </div>
       <div class="tab-panel" data-panel="indiv" ${groupTab ? 'hidden' : ''}>
-        <section class="card"><div class="card-head"><h2>My individual task · week <span class="me-wk"></span></h2><span class="muted small">Every member submits their own, from their own GitHub account</span></div><div id="task-area"></div></section>
+        <section class="card"><div class="card-head"><h2>My individual task · <span class="me-ms-name"></span></h2><span class="muted small">Every member submits their own, from their own GitHub account</span></div><div id="task-area"></div></section>
         <section class="card"><div class="card-head"><h2>My individual tasks</h2>${legend()}</div>
-          ${weekStrip(mine, m.name, g.id)}
-          <div class="table-wrap" style="margin-top:12px"><table class="data"><thead><tr><th>Week</th><th>Submitted</th><th>Review</th><th>Teacher remarks</th></tr></thead><tbody>
-          ${weeks().filter((w) => w <= lastWeek).reverse().map((w) => {
-            const r = mine.get(w);
-            return `<tr ${r ? `class="clickable" data-href="${reportHref(r)}"` : ''}><td>Week ${w}</td>
-              <td>${r ? `${fmtDate(r.createdAt)}${r.late ? ' <span class="chip warn">Late</span>' : ''}` : (Date.now() > dueMs(w, g.id) ? '<span class="chip bad">Not submitted</span>' : '<span class="muted">Due ' + fmtDate(dueDate(w, g.id)) + '</span>')}</td>
+          ${msStrip(mine, m.name, g.id)}
+          <div class="table-wrap" style="margin-top:12px"><table class="data"><thead><tr><th>Milestone</th><th>Submitted</th><th>Review</th><th>Teacher remarks</th></tr></thead><tbody>
+          ${cards.map((ms) => {
+            const r = mine.get(ms.n);
+            return `<tr ${r ? `class="clickable" data-href="${reportHref(r)}"` : ''}><td>${esc(msLabel(ms))}</td>
+              <td>${r ? `${fmtDate(r.createdAt)}${r.late ? ' <span class="chip warn">Late</span>' : ''}` : notIn(ms)}</td>
               <td>${r ? reviewChip(r) : '—'}</td><td class="small">${r && r.remarks.length ? esc(r.remarks.slice(-1)[0].text || '') : '—'}</td></tr>`;
           }).join('')}</tbody></table></div></section>
       </div>
       <div class="tab-panel" data-panel="group" ${groupTab ? '' : 'hidden'}>
-        <section class="card"><div class="card-head"><h2>Group report · week <span class="me-wk"></span></h2><span class="muted small">One per group per week, by one member. Once it is in, it is locked for the others.</span></div><div id="group-area"></div></section>
-        <section class="card"><div class="card-head"><h2>Members' individual tasks · week <span class="me-wk"></span></h2></div><div id="team-area"></div></section>
+        <section class="card"><div class="card-head"><h2>Group report · <span class="me-ms-name"></span></h2><span class="muted small">One per group for each milestone, by one member. Once it is in, it is locked for the others.</span></div><div id="group-area"></div></section>
+        <section class="card"><div class="card-head"><h2>Members' individual tasks · <span class="me-ms-name"></span></h2></div><div id="team-area"></div></section>
         <section class="card"><div class="card-head"><h2>Our group reports</h2></div>
-          <div class="table-wrap"><table class="data"><thead><tr><th>Week</th><th>Submitted by</th><th>Submitted</th><th>Milestone</th><th>Review</th><th>Teacher remarks</th></tr></thead><tbody>
-          ${weeks().filter((w) => w <= lastWeek).reverse().map((w) => {
-            const r = grp.get(w);
-            return `<tr ${r ? `class="clickable" data-href="${reportHref(r)}"` : ''}><td>Week ${w}</td>
+          <div class="table-wrap"><table class="data"><thead><tr><th>Milestone</th><th>Submitted by</th><th>Submitted</th><th>Review</th><th>Teacher remarks</th></tr></thead><tbody>
+          ${cards.map((ms) => {
+            const r = grp.get(ms.n);
+            return `<tr ${r ? `class="clickable" data-href="${reportHref(r)}"` : ''}><td>${esc(msLabel(ms))}</td>
               <td>${r ? `${esc(memberName(g, r.author))}${r.author.toLowerCase() === myLogin ? ' <span class="muted small">(you)</span>' : ''}` : '—'}</td>
-              <td>${r ? `${fmtDate(r.createdAt)}${r.late ? ' <span class="chip warn">Late</span>' : ''}` : (Date.now() > dueMs(w, g.id) ? '<span class="chip bad">Not submitted</span>' : '<span class="muted">Due ' + fmtDate(dueDate(w, g.id)) + '</span>')}</td>
-              <td class="small">${r && r.milestone && !/^No /i.test(r.milestone) ? esc(r.milestone) : '—'}</td>
+              <td>${r ? `${fmtDate(r.createdAt)}${r.late ? ' <span class="chip warn">Late</span>' : ''}` : notIn(ms)}</td>
               <td>${r ? reviewChip(r) : '—'}</td><td class="small">${r && r.remarks.length ? esc(r.remarks.slice(-1)[0].text || '') : '—'}</td></tr>`;
           }).join('')}</tbody></table></div></section>
       </div>
@@ -2047,27 +1960,27 @@
       ${markMilestones().map((ms) => {
         const mk = map.get(ms.n);
         const state = mk ? `<strong>${fmtNum(mk.value)}</strong> / ${ms.max}` : msOver(ms) ? `<span class="muted">not marked yet · </span>/ ${ms.max}` : msOpen(ms) ? `<span class="chip blue">marking now</span> / ${ms.max}` : `<span class="muted">— / ${ms.max}</span>`;
-        return `<tr><td>M${ms.n}</td><td>${esc(ms.name)}</td><td class="nowrap">${esc(msDates(ms))}${msWeeks(ms) ? ` <span class="muted small">· ${esc(msWeeks(ms))}</span>` : ''}</td><td class="nowrap">${msAssess(ms) ? fmtDate(msAssess(ms)) : '—'}</td><td class="num nowrap">${state}</td></tr>`;
+        return `<tr><td>M${ms.n}</td><td>${esc(ms.name)}</td><td class="nowrap">${esc(msDates(ms))}</td><td class="nowrap">${msAssess(ms) ? fmtDate(msAssess(ms)) : '—'}</td><td class="num nowrap">${state}</td></tr>`;
       }).join('')}
       <tr class="subhead"><td></td><td><strong>Total</strong></td><td></td><td></td><td class="num"><strong>${fmtNum(t.final)}</strong> / ${finalOutOf()}</td></tr></tbody></table></div></section>`;
   }
 
-  /** Group report of the selected week, submitted by another member: read-only for this student. */
-  function groupLockedBox(r, g, w) {
+  /** Group report of the selected milestone, submitted by another member: read-only for this student. */
+  function groupLockedBox(r, g, ms) {
     const who = memberName(g, r.author);
     return `<div class="status-box"><div class="chips"><span class="chip">🔒 Locked</span>${reviewChip(r)}${r.late ? '<span class="chip warn">Submitted late</span>' : '<span class="chip ok">On time</span>'}${verChip(r)}</div>
-      <div class="small">The week ${w} group report was submitted by <strong>${esc(who)}</strong> (${esc(r.author)}) on <strong>${fmtDateTime(r.createdAt)}</strong>. It counts for the whole group, so the other members can't submit another one for this week.</div>
+      <div class="small">The M${ms.n} group report was submitted by <strong>${esc(who)}</strong> (${esc(r.author)}) on <strong>${fmtDateTime(r.createdAt)}</strong>. It counts for the whole group, so the other members can't submit another one for this milestone.</div>
       ${r.remarks.length ? remarksHtml(r.remarks) : '<p class="muted small" style="margin:0">No teacher remarks yet.</p>'}
       <p class="small muted" style="margin:0">Only ${esc(who)} can change it, by editing it on GitHub. If something in it is wrong, ask them.</p>
       <div class="actions"><a class="btn sm" href="${reportHref(r)}">View</a></div></div>`;
   }
 
   /** A group report found on GitHub that the dashboard has not picked up yet (the bot takes a few minutes). */
-  function liveLockBox(issue, g, w, own) {
+  function liveLockBox(issue, g, ms, own) {
     const who = memberName(g, issue.user.login);
     return `<div class="status-box"><div class="chips">${own ? '<span class="chip ok">✓ Already submitted</span>' : '<span class="chip">🔒 Locked</span>'}<span class="chip">Waiting for the automatic check</span></div>
-      <div class="small">${own ? 'You' : `<strong>${esc(who)}</strong> (${esc(issue.user.login)})`} submitted the week ${w} group report on <strong>${fmtDateTime(issue.created_at)}</strong> as issue #${esc(issue.number)}. It appears here within a few minutes.</div>
-      <p class="small muted" style="margin:0">${own ? 'To change it, edit that issue on GitHub. Don\'t submit a second one.' : `It counts for the whole group, so you can't submit another one for this week. If something must change, ask ${esc(who)} to edit it on GitHub.`}</p>
+      <div class="small">${own ? 'You' : `<strong>${esc(who)}</strong> (${esc(issue.user.login)})`} submitted the M${ms.n} group report on <strong>${fmtDateTime(issue.created_at)}</strong> as issue #${esc(issue.number)}. It appears here within a few minutes.</div>
+      <p class="small muted" style="margin:0">${own ? 'To change it, edit that issue on GitHub. Don\'t submit a second one.' : `It counts for the whole group, so you can't submit another one for this milestone. If something must change, ask ${esc(who)} to edit it on GitHub.`}</p>
       ${safeUrl(issue.html_url) ? `<div class="actions"><a class="btn sm" href="${esc(issue.html_url)}" target="_blank" rel="noopener">Open on GitHub ↗</a></div>` : ''}</div>`;
   }
 
@@ -2078,28 +1991,29 @@
       ${r.remarks.length ? remarksHtml(r.remarks) : '<p class="muted small" style="margin:0">No teacher remarks yet.</p>'}
       <div class="actions"><a class="btn sm" href="${reportHref(r)}">View</a>${safeUrl(r.url) ? `<a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">Open / edit on GitHub ↗</a>` : ''}</div>
       ${r.review && r.review.status === 'revise' ? '<p class="small" style="margin:0;color:var(--critical-text)">Revision requested — open it on GitHub, click <em>⋯ → Edit</em>, update and save.</p>' : ''}
-      ${g && r.type === 'weekly' ? '<p class="small muted" style="margin:0">Only the member who submitted the group report can edit it on GitHub.</p>' : ''}</div>`;
+      ${g && r.type === 'group' ? '<p class="small muted" style="margin:0">Only the member who submitted the group report can edit it on GitHub.</p>' : ''}</div>`;
   }
 
-  function commitPicker(prefix, g, w, author) {
+  function commitPicker(prefix, g, ms, author) {
     const ok = g.repo && g.repo.fullName;
-    return `<div class="actions" style="margin-top:6px"><button type="button" class="btn sm" id="${prefix}-load" ${ok ? '' : 'disabled'}>⟳ Load ${author ? 'my' : 'group'} commits for week ${w}</button>
+    return `<div class="actions" style="margin-top:6px"><button type="button" class="btn sm" id="${prefix}-load" ${ok ? '' : 'disabled'}>⟳ Load ${author ? 'my' : 'group'} commits for M${ms.n}</button>
       <span class="small muted">${ok ? `from ${esc(g.repo.fullName)}` : 'No valid repository in the group registration'}</span></div><div id="${prefix}-list"></div>`;
   }
 
-  async function loadCommits(prefix, g, w, author) {
+  /** The commits made since the milestone started, up to its deadline (or today, for a late submission). */
+  async function loadCommits(prefix, g, ms, author) {
     const list = $(`#${prefix}-list`);
-    const r = weekRange(w);
-    const until = `${defaultDue(w)}T23:59:59Z`;
+    const last = [dueDate(ms.n, g.id), today()].sort().pop();
+    const at = (iso, time) => encodeURIComponent(new Date(Date.parse(`${iso}T${time}${tzs()}`)).toISOString());
     list.innerHTML = '<p class="small muted">Loading commits…</p>';
     try {
-      const url = `https://api.github.com/repos/${g.repo.fullName}/commits?since=${r.start}T00:00:00Z&until=${until}&per_page=50${author ? `&author=${encodeURIComponent(author)}` : ''}`;
+      const url = `https://api.github.com/repos/${g.repo.fullName}/commits?since=${at(ms.start || cfg().semesterStart, '00:00:00')}&until=${at(last, '23:59:59')}&per_page=100${author ? `&author=${encodeURIComponent(author)}` : ''}`;
       const res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } });
       if (res.status === 404) throw new Error('Repository not found or private — type your commit IDs instead.');
       if (res.status === 403 || res.status === 429) throw new Error('GitHub limit reached for now — type your commit IDs instead.');
       if (!res.ok) throw new Error(`GitHub returned ${res.status} — type your commit IDs instead.`);
       const commits = await res.json();
-      if (!commits.length) { list.innerHTML = `<p class="small muted">No commits ${author ? 'linked to your GitHub account ' : ''}found in week ${w}. ${author ? 'Commits made with an email that is not on your GitHub account are not matched — type the IDs instead.' : ''}</p>`; return; }
+      if (!commits.length) { list.innerHTML = `<p class="small muted">No commits ${author ? 'linked to your GitHub account ' : ''}found since ${fmtDate(ms.start)}. ${author ? 'Commits made with an email that is not on your GitHub account are not matched — type the IDs instead.' : ''}</p>`; return; }
       list.innerHTML = `<div class="commit-pick">${commits.map((cm) => `<label><input type="checkbox" value="${esc(cm.sha.slice(0, 7))}"><code>${esc(cm.sha.slice(0, 7))}</code><span>${esc(String(cm.commit.message).split('\n')[0].slice(0, 80))}</span><span class="muted small">${fmtDate(cm.commit.author && cm.commit.author.date)}</span></label>`).join('')}</div>`;
       const ta = $(`#${prefix}-commits`);
       $$('input[type=checkbox]', list).forEach((cb) => cb.addEventListener('change', () => {
@@ -2134,21 +2048,23 @@
 
   /**
    * The bot needs a few minutes to pick up a new submission, so just before a student opens GitHub for a group report,
-   * look there for a report of the same group and week by a member that the dashboard does not show yet.
+   * look there for a report of the same group and milestone by a member that the dashboard does not show yet.
    * Returns the earliest such issue, or null (also when GitHub can't be asked; the bot still enforces the lock).
    */
-  async function liveGroupReport(g, w) {
+  async function liveGroupReport(g, ms) {
     if (DEMO) return null;
     try {
-      const res = await fetch(`https://api.github.com/repos/${S.ds.repo}/issues?labels=weekly-report&state=all&sort=created&direction=desc&per_page=50`, { headers: { Accept: 'application/vnd.github+json' } });
+      const res = await fetch(`https://api.github.com/repos/${S.ds.repo}/issues?labels=group-report&state=all&sort=created&direction=desc&per_page=50`, { headers: { Accept: 'application/vnd.github+json' } });
       if (!res.ok) return null;
       const members = new Set(g.members.map((x) => String(x.github || '').toLowerCase()).filter(Boolean));
       if (g.author) members.add(String(g.author).toLowerCase());
       const skip = ['excluded', 'invalid', 'spam'];
+      // Like reportMilestone in scripts/lib/core.js: reports sent before 24 Dec 2026 say "Week number 1", which is M1.
+      const forMs = (body) => { const v = formValue(body, 'Milestone number'); return Number((v || (formValue(body, 'Week number') === '1' ? '1' : '')).match(/\d+/)?.[0]); };
       return (await res.json())
         .filter((i) => !i.pull_request && i.state_reason !== 'not_planned' && !(i.labels || []).some((l) => skip.includes(l.name)))
         .filter((i) => i.user && members.has(String(i.user.login).toLowerCase()))
-        .filter((i) => normGroupId(formValue(i.body, 'Group number')) === g.id && Number((formValue(i.body, 'Week number').match(/\d+/) || [])[0]) === w)
+        .filter((i) => normGroupId(formValue(i.body, 'Group number')) === g.id && forMs(i.body) === ms.n)
         .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0] || null;
     } catch { return null; }
   }
@@ -2158,81 +2074,77 @@
     if (!st) return;
     const { group: g, member: m } = st;
     const myLogin = m.github.toLowerCase();
-    const wSel = $('#me-week');
+    const msSel = $('#me-ms');
     // Keep the open tab in the address, so a refresh (or the update after submitting) stays on it.
     $$('[data-tab]').forEach((b) => b.addEventListener('click', () => history.replaceState(null, '', b.dataset.tab === 'group' ? '#/me/group' : '#/me')));
     const render = () => {
-      const w = Number(wSel.value);
-      $$('.me-wk').forEach((e) => { e.textContent = w; });
-      const mine = studentWeekly(m.github).get(w);
+      const ms = msOf(Number(msSel.value));
+      $$('.me-ms-name').forEach((e) => { e.textContent = msLabel(ms); });
+      const mine = studentTasks(m.github).get(ms.n);
+      const points = (ms.description || []).length ? `<div class="ms-what"><div class="ms-what-label">What to submit for M${ms.n} · due ${fmtDate(dueDate(ms.n, g.id))}</div><ul>${ms.description.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : `<p class="small muted" style="margin:0">Due ${fmtDate(dueDate(ms.n, g.id))}.</p>`;
       $('#tab-indiv-st').textContent = mine ? '✓ submitted' : 'to do';
-      $('#task-area').innerHTML = mine ? submissionStatus(mine, `Your week ${w} task was`) : `<form id="tf" class="task-form">
+      $('#task-area').innerHTML = mine ? submissionStatus(mine, `Your M${ms.n} task was`) : `<form id="tf" class="task-form">${points}
           <div class="form-row" style="margin:0">
             <div class="field"><label for="tf-date">Report date</label><input type="date" id="tf-date" value="${today()}"></div>
             <div class="field"><label for="tf-module">Module / contribution area</label><input id="tf-module" placeholder="Front-end, Back-end, ML model, Testing…"></div>
             <div class="field"><label for="tf-hours">Hours spent</label><input id="tf-hours" type="number" min="0" step="0.5" placeholder="8"></div>
           </div>
-          <div class="field"><label for="tf-tasks">Tasks completed this week *</label><textarea id="tf-tasks" rows="4" required placeholder="- Built the attendance report screen&#10;- Wrote unit tests for the API"></textarea></div>
-          <div class="field"><label for="tf-commits">Git commit IDs *</label><textarea id="tf-commits" rows="3" required placeholder="a1b2c3d (one per line)"></textarea>${commitPicker('tf', g, w, m.github)}</div>
+          <div class="field"><label for="tf-tasks">Tasks completed for this milestone *</label><textarea id="tf-tasks" rows="4" required placeholder="- Built the attendance report screen&#10;- Wrote unit tests for the API"></textarea></div>
+          <div class="field"><label for="tf-commits">Git commit IDs *</label><textarea id="tf-commits" rows="3" required placeholder="a1b2c3d (one per line)"></textarea>${commitPicker('tf', g, ms, m.github)}</div>
           <div class="actions"><button class="btn primary" type="submit">Submit my task on GitHub ↗</button></div>
           <p class="small muted" style="margin:0">GitHub opens with everything filled in. Make sure you are signed in to GitHub as <strong>${esc(m.github)}</strong>, then click <em>Create</em>. Your submission appears here within a few minutes and your teacher is notified.</p>
         </form>`;
-      const gr = groupWeekly(g.id).get(w);
+      const gr = groupReports(g.id).get(ms.n);
       const grMine = !!gr && gr.author.toLowerCase() === myLogin;
       $('#tab-group-st').textContent = !gr ? 'to do' : grMine ? '✓ submitted by you' : `🔒 by ${memberName(g, gr.author)}`;
-      $('#group-area').innerHTML = gr ? (grMine ? submissionStatus(gr, `Your week ${w} group report was`) : groupLockedBox(gr, g, w)) : `<form id="gf" class="task-form">
+      $('#group-area').innerHTML = gr ? (grMine ? submissionStatus(gr, `Your M${ms.n} group report was`) : groupLockedBox(gr, g, ms)) : `<form id="gf" class="task-form">${points}
           <div class="field"><label for="gf-acts">Activities completed by the group *</label><textarea id="gf-acts" rows="4" required placeholder="- Designed the database schema&#10;- Integrated login with the API"></textarea></div>
-          <div class="form-row" style="margin:0">
-            <div class="field"><label for="gf-ms">Milestone achieved</label><select id="gf-ms"><option value="">No new milestone this week</option>${milestones().map((ms) => `<option>${esc(milestoneOption(ms))}</option>`).join('')}</select></div>
-            <div class="field"><label for="gf-details">Milestone details / evidence</label><input id="gf-details" placeholder="Link to SRS document, demo video…"></div>
-          </div>
-          <div class="field"><label for="gf-commits">Git commit IDs (group repository) *</label><textarea id="gf-commits" rows="3" required placeholder="a1b2c3d (one per line)"></textarea>${commitPicker('gf', g, w, null)}</div>
+          <div class="field"><label for="gf-details">Milestone details / evidence</label><input id="gf-details" placeholder="Link to the problem statement, SRS document, demo video…"></div>
+          <div class="field"><label for="gf-commits">Git commit IDs (group repository) *</label><textarea id="gf-commits" rows="3" required placeholder="a1b2c3d (one per line)"></textarea>${commitPicker('gf', g, ms, null)}</div>
           <div class="actions"><button class="btn primary" type="submit" id="gf-go">Submit group report on GitHub ↗</button></div>
-          <p class="small muted" style="margin:0">Only <strong>one member</strong> submits it (usually the group leader). Agree in your group who does it this week: once it is in, it is <strong>locked for the others</strong> and only that member can edit it. On GitHub, choose the same <strong>milestone</strong> in the dropdown, tick the declaration and click <em>Create</em>.</p>
+          <p class="small muted" style="margin:0">Only <strong>one member</strong> submits it (usually the group leader). Agree in your group who does it: once it is in, it is <strong>locked for the others</strong> and only that member can edit it. On GitHub, tick the declaration and click <em>Create</em>.</p>
         </form>`;
-      $('#team-area').innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Member</th><th>Week ${w} task</th><th>Review</th></tr></thead><tbody>${g.members.map((x) => {
-        const r = studentWeekly(x.github).get(w);
+      $('#team-area').innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Member</th><th>M${ms.n} task</th><th>Review</th></tr></thead><tbody>${g.members.map((x) => {
+        const r = studentTasks(x.github).get(ms.n);
         return `<tr><td>${avatar(x.name, 'sm')} ${esc(x.name)}${x === m ? ' <span class="muted small">(you)</span>' : ''}</td><td>${r ? `<span class="chip ok">Submitted ${fmtDate(r.createdAt)}</span>` : '<span class="chip">Not yet</span>'}</td><td>${r ? reviewChip(r) : '—'}</td></tr>`;
       }).join('')}</tbody></table></div>`;
 
       const tf = $('#tf');
       if (tf) {
         const lb = $('#tf-load');
-        if (lb) lb.onclick = () => loadCommits('tf', g, w, m.github);
+        if (lb) lb.onclick = () => loadCommits('tf', g, ms, m.github);
         tf.onsubmit = (e) => {
           e.preventDefault();
           if (!$('#tf-tasks').value.trim()) { $('#tf-tasks').focus(); return; }
           if (!$('#tf-commits').value.trim()) { $('#tf-commits').focus(); toast('Add at least one Git commit ID.'); return; }
-          openPrefilled(newIssueUrl('3-individual-report.yml', {
-            group: g.id, name: m.name, roll: m.roll, week: w, date: $('#tf-date').value, tasks: $('#tf-tasks').value.trim(),
-            module: $('#tf-module').value.trim(), commits: $('#tf-commits').value.trim(), hours: $('#tf-hours').value,
-          }, `[Individual] ${g.id} · Week ${w} · ${m.name}`), 'task');
+          openPrefilled(individualTaskUrl(g.id, ms, m, {
+            date: $('#tf-date').value, tasks: $('#tf-tasks').value.trim(), module: $('#tf-module').value.trim(), commits: $('#tf-commits').value.trim(), hours: $('#tf-hours').value,
+          }), 'task');
         };
       }
       const gf = $('#gf');
       if (gf) {
         const lb = $('#gf-load');
-        if (lb) lb.onclick = () => loadCommits('gf', g, w, null);
+        if (lb) lb.onclick = () => loadCommits('gf', g, ms, null);
         gf.onsubmit = async (e) => {
           e.preventDefault();
           if (!$('#gf-acts').value.trim()) { $('#gf-acts').focus(); return; }
           if (!$('#gf-commits').value.trim()) { $('#gf-commits').focus(); toast('Add at least one Git commit ID.'); return; }
-          const url = newIssueUrl('2-weekly-report.yml', {
-            group: g.id, week: w, date: today(), activities: $('#gf-acts').value.trim(), milestone: $('#gf-ms').value,
-            milestone_details: $('#gf-details').value.trim(), commits: $('#gf-commits').value.trim(),
-          }, `[Weekly] ${g.id} · Week ${w}`);
+          const url = groupReportUrl(g.id, ms, {
+            date: today(), activities: $('#gf-acts').value.trim(), milestone_details: $('#gf-details').value.trim(), commits: $('#gf-commits').value.trim(),
+          });
           // Open the tab during the click (so pop-up blockers allow it), then check GitHub before filling it in.
           const tab = DEMO ? null : window.open('about:blank', '_blank');
           const go = $('#gf-go');
           go.disabled = true;
           go.textContent = 'Checking GitHub…';
-          const found = await liveGroupReport(g, w);
+          const found = await liveGroupReport(g, ms);
           go.disabled = false;
           go.textContent = 'Submit group report on GitHub ↗';
           if (found) {
             if (tab) tab.close();
             const own = String(found.user.login).toLowerCase() === myLogin;
-            $('#group-area').innerHTML = liveLockBox(found, g, w, own);
+            $('#group-area').innerHTML = liveLockBox(found, g, ms, own);
             $('#tab-group-st').textContent = own ? '✓ submitted by you' : `🔒 by ${memberName(g, found.user.login)}`;
             return;
           }
@@ -2240,7 +2152,7 @@
         };
       }
     };
-    wSel.onchange = render;
+    msSel.onchange = render;
     render();
   }
 
@@ -2251,8 +2163,8 @@
     const repo = S.ds.repoUrl;
     return `<section class="card" style="border-top:4px solid var(--primary)"><div class="card-head"><h2>Admin</h2><span class="muted small">Signed in as ${esc(me().login)}</span></div>
       <div class="info-grid" style="margin-top:0">
-        <div><span>Semester</span>${fmtDate(c.semesterStart)} – ${fmtDate(c.semesterEnd || weekRange(c.totalWeeks).end)} · ${c.totalWeeks} weeks</div>
-        <div><span>Deadlines</span>${grace() ? `end of each week + ${plural(grace(), 'grace day')}` : 'last day of each week'}${(sched() || []).some((x) => x.set) ? ` · ${plural(sched().filter((x) => x.set).length, 'week')} scheduled by you${grace() ? ' (due on the last day)' : ''}` : ''}${(sched() || []).filter((x) => x.set && x.due !== x.end).map((x) => ` · week ${x.week} due ${fmtDate(x.due)}`).join('')}</div>
+        <div><span>Semester</span>${fmtDate(c.semesterStart)} – ${fmtDate(c.semesterEnd)}</div>
+        <div><span>Milestones · last date to submit</span>${milestones().map((ms) => `<span class="nowrap">M${ms.n} ${esc(ms.end ? fmtDay(ms.end) : '—')}</span>`).join(' · ')}</div>
         <div><span>Marks</span>${markMilestones().length} SLA milestones · total out of ${maxTotal()}${scaled() ? `, final scaled to ${finalOutOf()}` : ''}</div>
         <div><span>Faculty</span>${S.idx.faculty.length}${placeholders.length ? ` <span class="chip warn">${placeholders.length} without GitHub username</span>` : ''}</div>
         <div><span>Groups</span>${S.ds.groups.length} registered${unassigned.length ? ` <span class="chip bad">${unassigned.length} not assigned</span>` : ''}</div>
@@ -2267,8 +2179,7 @@
         <a class="btn sm" href="${esc(repo)}#starting-a-new-batch-next-academic-year" target="_blank" rel="noopener">📘 New batch checklist ↗</a>
         <a class="btn sm" href="#/guide">📗 Student guide (share with students)</a>
         <button class="btn sm" data-upload-students>⬆ Upload student list for K-6</button>
-        <button class="btn sm" data-edit-milestones>🎯 Milestone descriptions</button>
-        <button class="btn sm" data-edit-weeks>🗓 Week schedule</button>
+        <button class="btn sm" data-edit-milestones>🎯 Edit milestones (dates, what to submit)</button>
       </div></section>
       ${k6Card()}`;
   }
@@ -2280,9 +2191,9 @@
   // ------------------------------------------------------------ export ---
   function exportCsv(reports, filename) {
     const cols = [
-      ['Report type', (r) => (r.type === 'weekly' ? 'Weekly (group)' : 'Individual')], ['Group', (r) => r.groupId], ['Project title', (r) => r.groupTitle || ''],
-      ['Week', (r) => r.week], ['Report date', (r) => r.date || r.rawDate], ['Submitted at', (r) => r.createdAt], ['Submitted by (GitHub)', (r) => r.author],
-      ['Student name', (r) => r.studentName || ''], ['Roll no.', (r) => r.roll || ''], ['Milestone achieved', (r) => r.milestone || ''],
+      ['Report type', (r) => (r.type === 'group' ? 'Group' : 'Individual')], ['Group', (r) => r.groupId], ['Project title', (r) => r.groupTitle || ''],
+      ['Milestone', (r) => msTitle(r.milestone)], ['Report date', (r) => r.date || r.rawDate], ['Submitted at', (r) => r.createdAt], ['Submitted by (GitHub)', (r) => r.author],
+      ['Student name', (r) => r.studentName || ''], ['Roll no.', (r) => r.roll || ''], ['Milestone details', (r) => r.milestoneDetails || ''],
       ['Activities / tasks completed', (r) => r.activities], ['Git commit IDs', (r) => r.commits.map((c) => c.sha).join(' ')],
       ['Commit verification', (r) => r.verification], ['Timeliness', (r) => (r.late ? 'Late' : 'On time')], ['Hours', (r) => r.hours ?? ''],
       ['Flags', (r) => r.flags.join(', ')], ['Faculty remarks', (r) => seeRemarks(r.remarks).map((m) => `${facultyName(m.by)} (${m.at.slice(0, 10)}): ${m.text}`).join(' || ')],
@@ -2309,7 +2220,7 @@
     const indiv = r.type === 'individual';
     const dlg = $('#remark-dialog');
     $('#remark-title').textContent = assess ? (indiv ? 'Review individual task' : 'Review group report') : 'Add remark';
-    $('#remark-target').textContent = `${r.groupId} · Week ${r.week} · ${indiv ? 'Individual task — ' + (r.studentName || r.author) : 'Weekly group report'} (#${r.issue})`;
+    $('#remark-target').textContent = `${r.groupId} · ${msTitle(r.milestone)} · ${indiv ? 'Individual task — ' + (r.studentName || r.author) : 'Group report'} (#${r.issue})`;
     $('#review-decision').hidden = !assess;
     $$('#review-decision input').forEach((i) => { i.checked = i.value === (r.review ? '' : 'approved'); });
     if (r.review) $$('#review-decision input').find((i) => i.value === '').checked = true;
@@ -2361,7 +2272,7 @@
     if (!canRemove(r)) { toast(`Only ${groupFacultyName(S.idx.groups.get(r.groupId))} or an admin can remove this submission.`); return; }
     const dlg = $('#remove-dialog');
     const ta = $('#remove-reason');
-    $('#remove-target').textContent = `${r.groupId} · Week ${r.week} · ${r.type === 'weekly' ? 'Weekly group report' : 'Individual task — ' + (r.studentName || r.author)} · submitted by ${r.author} on ${fmtDate(r.createdAt)} (#${r.issue})`;
+    $('#remove-target').textContent = `${r.groupId} · ${msTitle(r.milestone)} · ${r.type === 'group' ? 'Group report' : 'Individual task — ' + (r.studentName || r.author)} · submitted by ${r.author} on ${fmtDate(r.createdAt)} (#${r.issue})`;
     ta.value = '';
     $$('#remove-quick [data-reason]').forEach((b) => { b.onclick = () => { ta.value = b.dataset.reason; ta.focus(); }; });
     $('#remove-cancel').onclick = () => dlg.close();
@@ -2441,8 +2352,8 @@
     if (S.lastPath !== p) { window.scrollTo(0, 0); S.lastPath = p; }
     wire(top, parts);
     wireLogin();
-    if ($('#me-week')) wireMe();
-    if ($('#fac-week')) wireFacWeek();
+    if ($('#me-ms')) wireMe();
+    if ($('#fac-ms')) wireFacSubs();
     if ($('#dl-form')) wireDeadlines();
   }
 
@@ -2481,7 +2392,7 @@
     }
     if (top === 'review' && $('#review-tabs')) {
       const f = S.filters.review;
-      [['rguide', 'guide'], ['rtype', 'type'], ['rweek', 'week']].forEach(([id, k]) => { const el = $('#' + id); if (el) el.addEventListener('change', (e) => { f[k] = e.target.value; renderReview(); }); });
+      [['rguide', 'guide'], ['rtype', 'type'], ['rms', 'ms']].forEach(([id, k]) => { const el = $('#' + id); if (el) el.addEventListener('change', (e) => { f[k] = e.target.value; renderReview(); }); });
       $('#review-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-rtab]'); if (b) { f.tab = b.dataset.rtab; renderReview(); } });
       renderReview();
     }
@@ -2515,8 +2426,6 @@
     if (up) { e.preventDefault(); e.stopPropagation(); openStudentsUpload(); return; }
     const em = e.target.closest('[data-edit-milestones]');
     if (em) { e.preventDefault(); e.stopPropagation(); openMilestoneEditor(); return; }
-    const ew = e.target.closest('[data-edit-weeks]');
-    if (ew) { e.preventDefault(); e.stopPropagation(); openWeekEditor(); return; }
     const mk = e.target.closest('[data-marks]');
     if (mk) { e.preventDefault(); e.stopPropagation(); openMarks(mk.dataset.marks, mk.dataset.ms); }
   }, true);
